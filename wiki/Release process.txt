@@ -8,11 +8,15 @@ Pre-release steps:
 2.1 Add account window will appear, fill account name with 'test' and balance with '0', then click 'Add' button
 2.2 Verify that all tests passed
 3. Rebuild app again
+3.1 check the Linux install script: extract dist/Account_Organizer_linux_setup.zip into a temporary folder, run `test_home=$(mktemp -d)` there,
+    then `HOME="$test_home" XDG_DATA_HOME="$test_home/.local/share" bash install.sh --yes`
+    (both variables must be set to keep your real menu and ~/.local untouched).
+    Run `HOME="$test_home" XDG_DATA_HOME="$test_home/.local/share" "$test_home/.local/share/account-organizer/main"` and check that the app opens
 
 Release steps:
 4. goto GitHub releases page and create pre-release with appropriate version number
 4.1 edit 'app version.txt' file in dist/linux_update.zip/app version.txt to match version number
-4.2 upload 'Account_Organizer_linux_setup.zip', 'linux_update.zip' (all files are located in ./dist/ folder),
+4.2 upload 'Account_Organizer_linux_setup.zip', 'linux_update.zip' (all files are located in ./dist/ folder, the setup zip already contains 'install.sh'),
     if PySide6 was updated upload also 'Linux_PySide6.zip' otherwise copy 'Linux_PySide6.zip' from previous release and upload it
 4.3 Publish pre-release
 5. redo version edit in 'app version.txt' file in dist/linux_update.zip/app version.txt and run app
@@ -20,7 +24,10 @@ Release steps:
 5.2 after loading user account close app
 5.3 set Update_channel = "prerelease" in dist/main/_internal/User_configuration.toml
 5.4 run app again and verify that update process passed and new feature works as expected
-6. Repeat following steps for Windows except step 2 and 3 (tests have to be run only once on dev environment)
+5.5 close the app installed in step 3.1 and edit "$test_home/.local/share/account-organizer/_internal/app version.txt" to an older version
+    (e.g. 1.3.0 when testing pre-release 1.4.0). Repeat steps 5.1-5.4 using that installed folder instead of ./dist/main.
+    Close the installed app after verifying the update, then delete the temporary HOME
+6. Repeat following steps for Windows except steps 2, 3, 3.1 and 5.5 (tests have to be run only once on dev environment, 3.1 and 5.5 are Linux only)
 
 Post-release steps:
 7. goto GitHub releases page and edit pre-release to mark it as stable release

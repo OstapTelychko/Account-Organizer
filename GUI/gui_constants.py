@@ -10,6 +10,8 @@ from project_configuration import APP_NAME, GENERAL_ICONS_DIRECTORY, REGULAR_FON
 
 app = QApplication(argv)
 app.setApplicationName(APP_NAME)
+# Wayland app id; must match the menu entry written by linux_install/install.sh (account-organizer.desktop)
+app.setDesktopFileName("account-organizer")
 
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20  # Attribute for dark mode
 
