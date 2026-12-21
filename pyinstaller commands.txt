@@ -13,6 +13,7 @@ rm -r './dist/main/_internal/PySide6/Qt/lib/libQt6Qml.so.6' && \
 rm -r './dist/main/_internal/PySide6/Qt/lib/libQt6Pdf.so.6' && \
 rm -r './dist/main/_internal/PySide6/Qt/lib/libQt6QmlModels.so.6' && \
 (cd "./dist/main" && zip -r "../Account_Organizer_linux_setup.zip" .) && \
+zip -j "./dist/Account_Organizer_linux_setup.zip" linux_install/install.sh && \
 mkdir -p "./dist/update" && \
 cp -r ./dist/main/* ./dist/update/ && \
 mv "./dist/update/_internal/PySide6" "./dist" && \

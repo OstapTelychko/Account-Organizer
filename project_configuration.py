@@ -5,7 +5,7 @@ from sys import platform
 
 APP_NAME = "Account Organizer"
 APP_HOST = "127.0.0.1"
-APP_PORT = 6957
+APP_PORT = 6958
 
 REPOSITORY = "Account-Organizer"
 REPOSITORY_OWNER = "OstapTelychko"
