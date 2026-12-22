@@ -80,7 +80,7 @@ These guidelines apply to Gemini and other AI coding assistants working in the *
 - Don't call `activate_categories()` again in a test: it reconnects the buttons of every loaded category, so windows open twice. To use an extra category, `load_category` it into `AppCore.categories` and call `show_add_transaction_window` / `show_edit_transaction_window` / `remove_transaction` directly.
 
 ### Investments
-- Value of an Investments category is derived by `backend.investment_query.calculate_investment_timeline` (no stored value). On the same date deposits and withdrawals are applied before revaluations, so a revaluation sets the final value of that day; use different dates in tests to check a withdrawal after a revaluation.
+- Value of an Investments category is derived by `backend.investment_query.calculate_investment_timeline` (no stored value). Operations on the same date are applied in transaction ID (entry) order, so deposits or withdrawals entered after a revaluation use the revalued value; test same-day operations in both entry orders.
 - Deposits and withdrawals change cash only through `calculate_current_balance()`; `update_account_balance()` handles incomes and expenses only.
 - Investments reminders have `category_id=None` and are told apart by `reminder_type`; always handle `reminder.category is None`.
 - `InvestmentQuery` methods take category ids; pass `AppCore.get_investment_categories_ids()` (the loaded categories of the current account) instead of querying them again.

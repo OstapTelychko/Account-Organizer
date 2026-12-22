@@ -12,6 +12,7 @@ from GeneralTools.Utils import generate_month_range
 from AppObjects.app_core import AppCore
 from AppObjects.logger import get_logger
 from AppObjects.windows_registry import WindowsRegistry
+from GUI.category import get_investment_operation_name
 from GUI.gui_constants import INVESTMENTS_COLOR
 
 
@@ -702,18 +703,20 @@ def show_custom_range_statistics_view() -> int:
     if from_date.daysTo(to_date) <= 0:
         return WindowsRegistry.Messages.wrong_date.exec()
     
-    investment_categories = AppCore.instance().get_investment_categories_ids()
-    if len(WindowsRegistry.CustomRangeStatistics.categories_selection.selected_categories_data) == 0\
-        and not investment_categories:
+    selected_categories = (
+        WindowsRegistry.CustomRangeStatistics.categories_selection.get_selected_categories()
+    )
+    Incomes_categories = selected_categories.incomes
+    Expenses_categories = selected_categories.expenses
+    Investments_categories = selected_categories.investments
+    if not (Incomes_categories or Expenses_categories or Investments_categories):
         return WindowsRegistry.Messages.no_selected_category.exec()
 
     date_difference:timedelta = cast(date, to_date.toPython()) - cast(date, from_date.toPython()) # pyright: ignore[reportOperatorIssue]
     days_amount = date_difference.days
 
-    Incomes_categories, Expenses_categories = WindowsRegistry.CustomRangeStatistics.categories_selection.get_selected_income_and_expense_categories()
-
     all_transactions = AppCore.instance().db.statistics_query.get_transactions_by_range(
-        list(map(lambda category: category.id, Incomes_categories+Expenses_categories)),
+        [category.id for category in Incomes_categories + Expenses_categories + Investments_categories],
         cast(date, from_date.toPython()), cast(date, to_date.toPython())
     )
     categorized_transactions:defaultdict[int, list[Transaction]] = defaultdict(list)
@@ -725,6 +728,7 @@ def show_custom_range_statistics_view() -> int:
 
     Incomes_categories_transactions:dict[Category, list[Transaction]] = {}
     Expenses_categories_transactions:dict[Category, list[Transaction]] = {}
+    Investments_categories_transactions:dict[Category, list[Transaction]] = {}
 
     for income_category in Incomes_categories:
         category_transactions = categorized_transactions[income_category.id]
@@ -743,12 +747,20 @@ def show_custom_range_statistics_view() -> int:
             category_transactions, key=lambda transaction: transaction.date
         )
         Expenses_categories_total_values[expense_category.id] = total_value
+
+    for investment_category in Investments_categories:
+        Investments_categories_transactions[investment_category] = sorted(
+            categorized_transactions[investment_category.id],
+            key=lambda transaction: (transaction.date, transaction.id),
+        )
     
     total_income = round(sum(total_value for total_value in Incomes_categories_total_values.values()), 2)
     total_expense = round(sum(total_value for total_value in Expenses_categories_total_values.values()), 2)
     investment_statistics = AppCore.instance().db.investment_query.get_period_statistics(
-        investment_categories, cast(date, from_date.toPython()), cast(date, to_date.toPython())
-    ) if investment_categories else None
+        [category.id for category in Investments_categories],
+        cast(date, from_date.toPython()),
+        cast(date, to_date.toPython()),
+    ) if Investments_categories else None
 
     #Custom range statistics
     WindowsRegistry.CustomRangeStatisticsView.statistics_list.addItem(
@@ -807,6 +819,24 @@ def show_custom_range_statistics_view() -> int:
         </table>
         """)
         WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(item_text)
+
+    def add_investment_operation_to_transactions_list(transaction:Transaction) -> None:
+        day = transaction.date.day
+        month = transaction.date.month
+        year = transaction.date.year
+        operation_name = get_investment_operation_name(transaction.operation_type)
+        transaction_name = transaction.name or LanguageStructure.Statistics.get_translation(12)
+        item_text = dedent(f"""
+        <table width="100%">
+            <tr>
+                <td width="15%">{day:02}/{month:02}/{year}</td>
+                <td width="25%" align="center">{operation_name}</td>
+                <td width="20%" align="right">{transaction.value}</td>
+                <td width="40%" align="center">{transaction_name}</td>
+            </tr>
+        </table>
+        """)
+        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(item_text)
     
     def add_category_to_statistics(categories_transactions:dict[Category, list[Transaction]]) -> None:
         for category, category_transactions in categories_transactions.items():
@@ -830,6 +860,22 @@ def show_custom_range_statistics_view() -> int:
             "<br/><br/>"+LanguageStructure.MainWindow.get_translation(2)+"<br/>"
         )
         add_category_to_statistics(Expenses_categories_transactions)
+
+    if Investments_categories_transactions:
+        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
+            "<br/><br/>" + LanguageStructure.Investments.get_translation(0) + "<br/>"
+        )
+        for category, category_transactions in Investments_categories_transactions.items():
+            if not category_transactions:
+                WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
+                    f"<br/>{category.name} {LanguageStructure.Statistics.get_translation(39)}<br/>"
+                )
+                continue
+            WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
+                f"<br/>{category.name}<br/>"
+            )
+            for transaction in category_transactions:
+                add_investment_operation_to_transactions_list(transaction)
 
     logger.debug(f"Custom range statistics window is shown. From date: {from_date} To date: {to_date}")
     return WindowsRegistry.CustomRangeStatisticsView.exec()

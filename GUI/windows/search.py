@@ -51,10 +51,6 @@ class SearchWindow(SubWindow):
         self.date_selection = DateSelection()
 
         self.categories_selection = CategoriesSelectionByType()
-        self.categories_selection.expenses_categories_list_scroll.setMinimumHeight(230)
-        self.categories_selection.expenses_categories_list_scroll.setMaximumHeight(230)
-        self.categories_selection.incomes_categories_list_scroll.setMinimumHeight(230)
-        self.categories_selection.incomes_categories_list_scroll.setMaximumHeight(230)
         self.categories_selection.setHidden(True)
         self.categories_selection_button = create_button("Categories", (150, 40))
 
@@ -94,11 +90,10 @@ class SearchWindow(SubWindow):
         self.main_layout.addLayout(self.window_menu_layout)
         self.main_layout.addWidget(self.search_parameters_wrapper)
         self.main_layout.addWidget(self.search, alignment=ALIGN_H_CENTER)
-        self.main_layout.addSpacing(40)
         self.main_layout.addWidget(self.search_results_wrapper)
 
         self.window_container.setLayout(self.main_layout)
-        self.setMinimumSize(1100, 850)
+        self.setMinimumSize(850, 770)
 
         self.categories_selection_button.clicked.connect(self.toggle_categories_selection)
 

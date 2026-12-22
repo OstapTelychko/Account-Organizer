@@ -1,7 +1,6 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 from datetime import date
-from math import inf
 
 from project_configuration import InvestmentOperation
 
@@ -42,22 +41,21 @@ class InvestmentsPeriodStatistics(NamedTuple):
 
 def calculate_investment_timeline(transactions:Iterable[Transaction]) -> list[InvestmentTimelinePoint]:
     """Calculate the value of one Investments category after each of its operations.
-    On the same date deposits and withdrawals are applied before revaluations.
+    On the same date, operations are applied in transaction ID order.
 
         Arguments
         ---------
             `transactions` : (Iterable[Transaction]) - All operations of one Investments category.
-                Transactions that aren't saved yet (without ID) are applied after saved ones of the same date and type.
+                Transactions that aren't saved yet (without ID) are applied after saved operations of that date.
         Returns
         -------
             `list[InvestmentTimelinePoint]` - Points in chronological order.
     """
 
-    ordered_transactions = sorted(transactions, key=lambda transaction: (
-        transaction.date,
-        transaction.operation_type == InvestmentOperation.Revaluation,
-        inf if transaction.id is None else transaction.id
-    ))
+    ordered_transactions = sorted(
+        transactions,
+        key=lambda transaction: (transaction.date, transaction.id is None, transaction.id or 0),
+    )
 
     timeline:list[InvestmentTimelinePoint] = []
     value = 0.0

@@ -15,7 +15,7 @@ from languages import LanguageStructure
 from project_configuration import CategoryType, InvestmentOperation, ReminderType, APP_DIRECTORY
 from backend.models import Category, Transaction, MonthlyReminder
 from backend.db_controller import create_alembic_config
-from backend.investment_query import calculate_investment_timeline
+from backend.investment_query import calculate_investment_timeline, validate_category_timeline
 from GeneralTools.Utils import shift_month, get_covered_period
 from GUI.category import load_category
 from GUI.gui_constants import INVESTMENTS_COLOR
@@ -263,7 +263,7 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
 
 
     def test_01_timeline(self) -> None:
-        """Revaluation shows the market change, deposits on the same date are applied before revaluations."""
+        """Operations are applied chronologically and in ID order on the same date."""
 
         timeline = calculate_investment_timeline([
             Transaction(id=3, date=date(2026, 10, 3), value=39000, operation_type=InvestmentOperation.Revaluation),
@@ -273,10 +273,68 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
             Transaction(id=5, date=date(2026, 10, 4), value=500, operation_type=InvestmentOperation.Withdrawal),
         ])
 
-        self.assertEqual([point.transaction_id for point in timeline], [1, 2, 4, 3, 5])
-        self.assertEqual(timeline[3].value_after, 39000)
-        self.assertEqual(timeline[3].value_change, 1244)
-        self.assertEqual(timeline[-1].value_after, 38500)
+        self.assertEqual([point.transaction_id for point in timeline], [1, 2, 3, 4, 5])
+        self.assertEqual(timeline[2].value_after, 39000)
+        self.assertEqual(timeline[2].value_change, 2244)
+        self.assertEqual(timeline[-1].value_after, 39500)
+
+
+    def test_same_day_operations_follow_entry_order(self) -> None:
+        """Same-day deposits and withdrawals apply after earlier revaluations."""
+
+        opening = Transaction(
+            id=1,
+            date=date(2026, 10, 1),
+            value=100,
+            operation_type=InvestmentOperation.Deposit,
+        )
+        revaluation = Transaction(
+            id=2,
+            date=date(2026, 10, 2),
+            value=150,
+            operation_type=InvestmentOperation.Revaluation,
+        )
+        deposit = Transaction(
+            id=3,
+            date=revaluation.date,
+            value=20,
+            operation_type=InvestmentOperation.Deposit,
+        )
+        withdrawal = Transaction(
+            id=3,
+            date=revaluation.date,
+            value=20,
+            operation_type=InvestmentOperation.Withdrawal,
+        )
+
+        deposit_timeline = calculate_investment_timeline([opening, revaluation, deposit])
+        withdrawal_timeline = calculate_investment_timeline([opening, revaluation, withdrawal])
+        self.assertEqual(deposit_timeline[-1].value_after, 170)
+        self.assertEqual(withdrawal_timeline[-1].value_after, 130)
+        self.assertEqual(deposit_timeline[1].value_change, 50)
+        self.assertEqual(withdrawal_timeline[1].value_change, 50)
+
+        valid_withdrawal = Transaction(
+            id=None,
+            date=revaluation.date,
+            value=120,
+            operation_type=InvestmentOperation.Withdrawal,
+        )
+        invalid_withdrawal = Transaction(
+            id=None,
+            date=revaluation.date,
+            value=150.01,
+            operation_type=InvestmentOperation.Withdrawal,
+        )
+        valid_timeline = validate_category_timeline(
+            [opening, revaluation], None, valid_withdrawal
+        )
+        if valid_timeline is None:
+            self.fail("A same-day withdrawal covered by the revaluation was rejected")
+        self.assertEqual(valid_timeline[-1].value_after, 30)
+        self.assertIsNone(
+            validate_category_timeline([opening, revaluation], None, invalid_withdrawal)
+        )
 
 
     def test_02_balance(self) -> None:
@@ -319,6 +377,43 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
         self.assertEqual(transactions[0].operation_type, InvestmentOperation.Deposit)
         self.assertEqual(app_core.db.account_query.get_account().current_balance, -4000)
         self.assertEqual(app_core.categories[self.investment_category.id].table_data.rowCount(), 1)
+
+
+    def test_same_day_revaluation_then_withdrawal_through_window(self) -> None:
+        """A withdrawal entered after a same-day revaluation uses the revalued value."""
+
+        app_core = AppCore.instance()
+        starting_balance = app_core.current_balance
+        self.add_operation(InvestmentOperation.Deposit, 100)
+
+        for operation_type, value in (
+            (InvestmentOperation.Revaluation, 150),
+            (InvestmentOperation.Withdrawal, 120),
+        ):
+            def _fill_operation(
+                operation_type: InvestmentOperation = operation_type,
+                value: float = value,
+            ) -> None:
+                """Fill and save the next same-day operation."""
+
+                self.fill_transaction_window(operation_type, self.today.day, value)
+
+            QTimer.singleShot(100, self.catch_failure(_fill_operation))
+            show_add_transaction_window(self.investment_category.name)
+            qsleep(300)
+
+        transactions = app_core.db.transaction_query.get_all_transactions(self.investment_category.id)
+        timeline = calculate_investment_timeline(transactions)
+        self.assertEqual(
+            [point.operation_type for point in timeline],
+            [
+                InvestmentOperation.Deposit,
+                InvestmentOperation.Revaluation,
+                InvestmentOperation.Withdrawal,
+            ],
+        )
+        self.assertEqual(timeline[-1].value_after, 30)
+        self.assertEqual(app_core.current_balance, starting_balance + 20)
 
 
     def test_04_rejected_operations(self) -> None:
@@ -700,7 +795,12 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
         self.assertIn(category_row, statistics)
 
         custom_range = WindowsRegistry.CustomRangeStatistics
-        custom_range.categories_selection.clear_categories_selection()
+        custom_range.categories_selection.add_categories_to_selection(
+            list(AppCore.instance().categories.values())
+        )
+        custom_range.categories_selection.add_category_to_statistics_list(
+            AppCore.instance().categories[self.investment_category.id]
+        )
         from_date = self.today - timedelta(days=10)
         to_date = self.today + timedelta(days=1)
         custom_range.from_date.setDate(QDate(from_date.year, from_date.month, from_date.day))
@@ -712,6 +812,69 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
         )
         self.assertIn(investments_header, statistics)
         self.assertIn(category_row, statistics)
+        custom_range.categories_selection.clear_categories_selection()
+
+
+    def test_custom_range_filters_investment_categories_and_operations(self) -> None:
+        """Custom-range statistics and transactions include selected investments only."""
+
+        app_core = AppCore.instance()
+        excluded_category = self.add_investment_category("Excluded investment")
+        self.add_operation(InvestmentOperation.Deposit, 100, self.today - timedelta(days=2))
+        self.add_operation(InvestmentOperation.Revaluation, 150, self.today - timedelta(days=1))
+        self.add_operation(InvestmentOperation.Withdrawal, 120, self.today - timedelta(days=1))
+        app_core.db.transaction_query.add_transaction(
+            excluded_category.id,
+            self.today,
+            999,
+            "Excluded deposit",
+            InvestmentOperation.Deposit,
+        )
+
+        custom_range = WindowsRegistry.CustomRangeStatistics
+        selection = custom_range.categories_selection
+        selection.add_categories_to_selection(list(app_core.categories.values()))
+        selection.add_category_to_statistics_list(
+            app_core.categories[self.investment_category.id]
+        )
+        from_date = self.today - timedelta(days=1)
+        custom_range.from_date.setDate(QDate(from_date.year, from_date.month, from_date.day))
+        custom_range.to_date.setDate(QDate(self.today.year, self.today.month, self.today.day))
+
+        def _check_statistics_and_transactions() -> None:
+            """Check investment totals, closing value and filtered operation rows."""
+
+            statistics_list = WindowsRegistry.CustomRangeStatisticsView.statistics_list
+            transactions_list = WindowsRegistry.CustomRangeStatisticsView.transactions_list
+            statistics = "".join(
+                statistics_list.item(index).text() for index in range(statistics_list.count())
+            )
+            transactions = "".join(
+                transactions_list.item(index).text() for index in range(transactions_list.count())
+            )
+            self.assertIn(LanguageStructure.Investments.get_translation(11), statistics)
+            self.assertIn("120.0", statistics)
+            self.assertIn(LanguageStructure.Investments.get_translation(15), statistics)
+            self.assertIn("50.0", statistics)
+            self.assertIn(self.investment_category.name, statistics)
+            self.assertIn("30.0", statistics)
+            self.assertNotIn(excluded_category.name, statistics)
+
+            self.assertIn(LanguageStructure.Investments.get_translation(0), transactions)
+            self.assertIn(self.investment_category.name, transactions)
+            self.assertIn(LanguageStructure.Investments.get_translation(2), transactions)
+            self.assertIn(LanguageStructure.Investments.get_translation(3), transactions)
+            self.assertNotIn("100.0", transactions)
+            self.assertNotIn(excluded_category.name, transactions)
+            WindowsRegistry.CustomRangeStatisticsView.done(1)
+
+        QTimer.singleShot(
+            100,
+            self.catch_failure(_check_statistics_and_transactions),
+        )
+        show_custom_range_statistics_view()
+        selection.clear_categories_selection()
+        qsleep(300)
 
 
     def test_17_statistics_of_single_type(self) -> None:

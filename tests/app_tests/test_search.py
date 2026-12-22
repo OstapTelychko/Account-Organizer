@@ -5,8 +5,11 @@ from datetime import date
 import random
 
 from tests.tests_toolkit import DBTestCase, qsleep
+from languages import LanguageStructure
 from AppObjects.windows_registry import WindowsRegistry
 from AppObjects.app_core import AppCore
+from project_configuration import CategoryType, InvestmentOperation
+from GUI.category import load_category
 
 
 
@@ -291,12 +294,21 @@ class TestSearch(DBTestCase):
                 def perform_search() -> None:
                     "Performs the search operation and validates the results."
 
+                    categories_selection = WindowsRegistry.SearchWindow.categories_selection
                     self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection_button)
-                    self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection.remove_all_expenses_categories)
-                    self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection.remove_all_incomes_categories)
+                    for category_type in (CategoryType.Income, CategoryType.Expense):
+                        categories_selection.category_tabs.setCurrentIndex(
+                            CategoryType.get_index(category_type)
+                        )
+                        self.click_on_widget(
+                            categories_selection.remove_all_buttons[category_type]
+                        )
 
                     for category_id in category_ids:
                         category_item = WindowsRegistry.SearchWindow.categories_selection.categories[category_id]
+                        categories_selection.category_tabs.setCurrentIndex(
+                            CategoryType.get_index(category_item.category.type)
+                        )
                         self.click_on_widget(category_item.add_category_button)
                     
                     result = self.fill_search_fields_and_perform_search(search_name=transaction_name)
@@ -317,6 +329,60 @@ class TestSearch(DBTestCase):
                 self.open_search_window(perform_search)
                 qsleep(100)
     
+
+    def test_investments_are_selected_by_default_and_excluded_from_regular_sums(self) -> None:
+        """Search includes Investments by default without counting them as income or expenses."""
+
+        app_core = AppCore.instance()
+        app_core.db.category_query.create_category("Search investments", CategoryType.Investment, 0)
+        category = app_core.db.category_query.get_category(
+            "Search investments", CategoryType.Investment
+        )
+        if category is None:
+            raise ValueError("Created Investments category was not found")
+        app_core.categories[category.id] = load_category(
+            category, app_core.db, app_core.current_year, app_core.current_month
+        )
+        app_core.db.transaction_query.add_transaction(
+            category.id,
+            date.today(),
+            4000,
+            "Test Bond deposit",
+            InvestmentOperation.Deposit,
+        )
+
+        def _check_investment_search() -> None:
+            """Verify default selection, result filtering and unchanged totals."""
+
+            categories_selection = WindowsRegistry.SearchWindow.categories_selection
+            self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection_button)
+            self.assertIn(category.id, categories_selection.selected_categories_data)
+
+            result = self.fill_search_fields_and_perform_search(search_name="Test")
+            self.assertIn("Test Bond deposit", result)
+            self.assertIn(f"({category.name},", result)
+            self.assertEqual(
+                WindowsRegistry.SearchWindow.income_transactions_sum.text(),
+                LanguageStructure.Search.get_translation(8).replace("%income_sum%", "1000.0"),
+            )
+            self.assertEqual(
+                WindowsRegistry.SearchWindow.expense_transactions_sum.text(),
+                LanguageStructure.Search.get_translation(9).replace("%expense_sum%", "1000.0"),
+            )
+
+            self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection_button)
+            categories_selection.category_tabs.setCurrentIndex(
+                CategoryType.get_index(CategoryType.Investment)
+            )
+            self.click_on_widget(
+                categories_selection.remove_all_buttons[CategoryType.Investment]
+            )
+            result = self.fill_search_fields_and_perform_search(search_name="Test")
+            self.assertNotIn("Test Bond deposit", result)
+            WindowsRegistry.SearchWindow.done(0)
+
+        self.open_search_window(_check_investment_search)
+
 
     def test_05_perform_search_within_different_date_ranges(self) -> None:
         """

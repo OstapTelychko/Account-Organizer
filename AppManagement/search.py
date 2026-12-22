@@ -17,9 +17,10 @@ def show_search_window() -> None:
     """Show search window."""
 
     categories = list(AppCore.instance().categories.values())
-    WindowsRegistry.SearchWindow.categories_selection.add_categories_to_selection(categories)
-    WindowsRegistry.SearchWindow.categories_selection.add_all_incomes_categories.click()
-    WindowsRegistry.SearchWindow.categories_selection.add_all_expenses_categories.click()
+    WindowsRegistry.SearchWindow.categories_selection.add_categories_to_selection(
+        categories,
+        select_all=True,
+    )
     WindowsRegistry.SearchWindow.exec()
 
 

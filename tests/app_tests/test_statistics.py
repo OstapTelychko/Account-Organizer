@@ -403,8 +403,15 @@ class TestStatistics(DBTestCase, OutOfScopeTestCase):
             def _select_custom_range() -> None:
                 """Select custom range and click show statistics button."""
 
-                self.click_on_widget(WindowsRegistry.CustomRangeStatistics.categories_selection.add_all_incomes_categories)
-                self.click_on_widget(WindowsRegistry.CustomRangeStatistics.categories_selection.add_all_expenses_categories)
+                categories_selection = WindowsRegistry.CustomRangeStatistics.categories_selection
+                categories_selection.category_tabs.setCurrentIndex(
+                    CategoryType.get_index(CategoryType.Income)
+                )
+                self.click_on_widget(categories_selection.add_all_buttons[CategoryType.Income])
+                categories_selection.category_tabs.setCurrentIndex(
+                    CategoryType.get_index(CategoryType.Expense)
+                )
+                self.click_on_widget(categories_selection.add_all_buttons[CategoryType.Expense])
 
                 WindowsRegistry.CustomRangeStatistics.from_date.setDate(QDate(app_core.current_year, 1, day))
                 WindowsRegistry.CustomRangeStatistics.to_date.setDate(QDate(app_core.current_year, 6, day))
