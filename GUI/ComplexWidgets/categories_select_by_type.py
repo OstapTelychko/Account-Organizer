@@ -1,7 +1,9 @@
 from functools import partial
+from html import escape
 from typing import NamedTuple
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRegularExpression, QRegularExpressionMatchIterator, Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -43,20 +45,39 @@ class CategoriesSelectionByType(QWidget):
             remove_category_label: str,
             add_category_label: str,
         ) -> None:
+            """Build the category's display label and translated selection buttons."""
+
             super().__init__()
 
             self.category = category
             self.category_type_translate = category_type_translate
-            self.category_name = QLabel(category.name)
+            self.category_name: QLabel = QLabel()
             self.category_name.setProperty("class", "light-text")
+            self.category_name.setTextFormat(Qt.TextFormat.PlainText)
+            self.category_name.setAlignment(ALIGNMENT.AlignCenter)
             self.category_name.setWordWrap(True)
             self.category_name.setMinimumWidth(200)
+
+            # Give QLabel break points inside oversized words without splitting graphemes.
+            metrics: QFontMetrics = self.category_name.fontMetrics()
+            words: list[str] = category.name.split(" ")
+            for index, word in enumerate(words):
+                if metrics.horizontalAdvance(word) <= self.category_name.minimumWidth():
+                    continue
+                matches: QRegularExpressionMatchIterator = (
+                    QRegularExpression(r"\X").globalMatch(word)
+                )
+                graphemes: list[str] = []
+                while matches.hasNext():
+                    graphemes.append(matches.next().captured())
+                words[index] = "\u200b".join(graphemes)
+            self.category_name.setText(" ".join(words))
 
             self.remove_category_button = create_button(remove_category_label, (100, 40))
             self.add_category_button = create_button(add_category_label, (100, 40))
 
             self.category_layout = QHBoxLayout()
-            self.category_layout.addWidget(self.category_name, alignment=ALIGN_H_CENTER)
+            self.category_layout.addWidget(self.category_name, stretch=1)
             self.category_layout.addWidget(self.add_category_button, alignment=ALIGNMENT.AlignRight)
             self.category_layout.addWidget(self.remove_category_button, alignment=ALIGNMENT.AlignRight)
 
@@ -143,7 +164,7 @@ class CategoriesSelectionByType(QWidget):
         self.selected_categories_list.clear()
         for iteration, (category, category_type) in enumerate(selected_categories.values(), start=1):
             self.selected_categories_list.addItem(
-                f"{iteration}. {category.name} ({category_type})"
+                f"{iteration}. {escape(category.name)} ({category_type})"
             )
 
         for category_id, category_item in self.categories.items():

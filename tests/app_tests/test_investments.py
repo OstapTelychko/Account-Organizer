@@ -8,6 +8,7 @@ import tempfile
 
 from alembic import command
 from PySide6.QtCore import Qt, QTimer, QDate
+from PySide6.QtGui import QTextDocument
 from PySide6.QtTest import QTest
 
 from tests.tests_toolkit import DBTestCase, OutOfScopeTestCase, qsleep
@@ -15,13 +16,17 @@ from languages import LanguageStructure
 from project_configuration import CategoryType, InvestmentOperation, ReminderType, APP_DIRECTORY
 from backend.models import Category, Transaction, MonthlyReminder
 from backend.db_controller import create_alembic_config
-from backend.investment_query import calculate_investment_timeline, validate_category_timeline
+from backend.investment_query import (
+    InvestmentTotals, calculate_investment_timeline, validate_category_timeline,
+)
+from GeneralTools.html_to_text import html_to_text
 from GeneralTools.Utils import shift_month, get_covered_period
 from GUI.category import load_category
-from GUI.gui_constants import INVESTMENTS_COLOR
+from GUI.gui_constants import INVESTMENTS_COLOR, app
 from AppObjects.app_core import AppCore
 from AppObjects.app_exceptions import ReminderValidationError
 from AppObjects.windows_registry import WindowsRegistry
+from AppManagement.account import load_account_data
 from AppManagement.balance import calculate_current_balance
 from AppManagement.date import set_month_and_year
 from AppManagement.category import update_category_total_value, reset_focused_category, remove_category
@@ -29,17 +34,23 @@ from AppManagement.transaction import show_add_transaction_window, show_edit_tra
 from AppManagement.reminders_logic import (
     create_reminder, check_pending_reminders, pay_reminder, show_reminders_management_window
 )
+from AppManagement.search import show_search_window
 from AppManagement.shortcuts.shortcuts_actions import move_category_focus
 from DesktopQtToolkit.Utils import get_table_widget_item
 from Statistics.statistics import (
     get_net_result_text, show_monthly_statistics, show_quarterly_statistics, show_yearly_statistics,
-    show_custom_range_statistics_view,
+    show_custom_range_statistics_view, show_custom_range_statistics_window,
 )
 
 if TYPE_CHECKING:
     from typing import Callable
-    from PySide6.QtWidgets import QListWidget
+    from PySide6.QtWidgets import QLabel, QListWidget
+    from backend.investment_query import InvestmentTimelinePoint, InvestmentsPeriodStatistics
+    from backend.transaction_query import TransactionQuery
     from DesktopQtToolkit.sub_window import SubWindow
+    from GUI.ComplexWidgets.categories_select_by_type import CategoriesSelectionByType
+    from GUI.windows.search import SearchWindow
+    from GUI.windows.statistics import CustomRangeStatistics, CustomRangeStatisticsView
 
 
 SECOND_ACCOUNT_NAME = "Investments second account"
@@ -280,61 +291,86 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
 
 
     def test_same_day_operations_follow_entry_order(self) -> None:
-        """Same-day deposits and withdrawals apply after earlier revaluations."""
+        """Compare previews, saved values, cash and market changes in both entry orders."""
 
-        opening = Transaction(
-            id=1,
-            date=date(2026, 10, 1),
-            value=100,
-            operation_type=InvestmentOperation.Deposit,
-        )
-        revaluation = Transaction(
-            id=2,
-            date=date(2026, 10, 2),
-            value=150,
-            operation_type=InvestmentOperation.Revaluation,
-        )
-        deposit = Transaction(
-            id=3,
-            date=revaluation.date,
-            value=20,
-            operation_type=InvestmentOperation.Deposit,
-        )
-        withdrawal = Transaction(
-            id=3,
-            date=revaluation.date,
-            value=20,
-            operation_type=InvestmentOperation.Withdrawal,
-        )
+        core: AppCore = AppCore.instance()
+        query: TransactionQuery = core.db.transaction_query
+        day: date = date(2024, 2, 29)
+        deposit: InvestmentOperation = InvestmentOperation.Deposit
+        withdraw: InvestmentOperation = InvestmentOperation.Withdrawal
+        revalue: InvestmentOperation = InvestmentOperation.Revaluation
+        cases: list[
+            tuple[InvestmentOperation, int, InvestmentOperation, int, int, InvestmentTotals]
+        ] = [
+            (revalue, 150, deposit, 20, 170, InvestmentTotals(20, 0, 50)),
+            (revalue, 150, withdraw, 20, 130, InvestmentTotals(0, 20, 50)),
+            (revalue, 150, withdraw, 120, 30, InvestmentTotals(0, 120, 50)),
+            (revalue, 150, withdraw, 150, 0, InvestmentTotals(0, 150, 50)),
+            (deposit, 20, revalue, 150, 150, InvestmentTotals(20, 0, 30)),
+            (withdraw, 20, revalue, 150, 150, InvestmentTotals(0, 20, 70)),
+        ]
+        for index, (first, amount, second, value, closing, totals) in enumerate(cases):
+            with self.subTest(first=first, second=second, value=value):
+                category_id: int = self.add_investment_category(f"Fund {index}").id
+                cash_before: float = core.current_balance
+                query.add_transaction(category_id, date(2024, 2, 28), 100, "", deposit)
+                query.add_transaction(category_id, day, amount, "", first)
+                preview: list[InvestmentTimelinePoint] | None = validate_category_timeline(
+                    query.get_all_transactions(category_id), None,
+                    Transaction(date=day, value=value, operation_type=second),
+                )
+                if preview is None:
+                    self.fail("A valid same-day operation was rejected")
+                self.assertEqual(preview[-1].value_after, closing)
 
-        deposit_timeline = calculate_investment_timeline([opening, revaluation, deposit])
-        withdrawal_timeline = calculate_investment_timeline([opening, revaluation, withdrawal])
-        self.assertEqual(deposit_timeline[-1].value_after, 170)
-        self.assertEqual(withdrawal_timeline[-1].value_after, 130)
-        self.assertEqual(deposit_timeline[1].value_change, 50)
-        self.assertEqual(withdrawal_timeline[1].value_change, 50)
+                saved: Transaction = query.add_transaction(category_id, day, value, "", second)
+                reloaded: list[InvestmentTimelinePoint] = calculate_investment_timeline(
+                    query.get_all_transactions(category_id)
+                )
+                self.assertEqual(reloaded[-1], preview[-1]._replace(transaction_id=saved.id))
+                period: InvestmentsPeriodStatistics = (
+                    core.db.investment_query.get_period_statistics([category_id], day, day)
+                )
+                self.assertEqual(period.categories_values, {category_id: closing})
+                self.assertEqual(period.totals, totals)
+                calculate_current_balance()
+                self.assertEqual(
+                    core.current_balance - cash_before, -100 - totals.deposits + totals.withdrawals
+                )
 
-        valid_withdrawal = Transaction(
-            id=None,
-            date=revaluation.date,
-            value=120,
-            operation_type=InvestmentOperation.Withdrawal,
+
+    def test_same_day_revaluations_validate_intermediate_values(self) -> None:
+        """Reject shortfalls even when another revaluation would hide them."""
+
+        day: date = date(2024, 2, 29)
+        operations: list[Transaction] = [
+            Transaction(
+                id=1, date=date(2024, 2, 28), value=100, operation_type=InvestmentOperation.Deposit
+            ),
+            Transaction(id=2, date=day, value=150, operation_type=InvestmentOperation.Revaluation),
+            Transaction(id=3, date=day, value=120, operation_type=InvestmentOperation.Withdrawal),
+            Transaction(id=4, date=day, value=10, operation_type=InvestmentOperation.Revaluation),
+        ]
+        timeline: list[InvestmentTimelinePoint] = calculate_investment_timeline(
+            reversed(operations)
         )
-        invalid_withdrawal = Transaction(
-            id=None,
-            date=revaluation.date,
-            value=150.01,
-            operation_type=InvestmentOperation.Withdrawal,
+        self.assertEqual(
+            [(point.value_after, point.value_change) for point in timeline],
+            [(100, 100), (150, 50), (30, -120), (10, -20)],
         )
-        valid_timeline = validate_category_timeline(
-            [opening, revaluation], None, valid_withdrawal
+        for history, amount in ((operations[:2], 150.01), (operations, 10.01)):
+            withdrawal: Transaction = Transaction(
+                date=day, value=amount, operation_type=InvestmentOperation.Withdrawal
+            )
+            self.assertIsNone(validate_category_timeline(history, None, withdrawal))
+
+        edit: Transaction = Transaction(
+            id=2, date=day, value=119.99, operation_type=InvestmentOperation.Revaluation
         )
-        if valid_timeline is None:
-            self.fail("A same-day withdrawal covered by the revaluation was rejected")
-        self.assertEqual(valid_timeline[-1].value_after, 30)
-        self.assertIsNone(
-            validate_category_timeline([opening, revaluation], None, invalid_withdrawal)
-        )
+        self.assertIsNone(validate_category_timeline(operations, 2, edit))
+        self.assertIsNone(validate_category_timeline(operations, 2, None))
+        edit.value = 120
+        self.assertIsNotNone(validate_category_timeline(operations, 2, edit))
 
 
     def test_02_balance(self) -> None:
@@ -816,65 +852,212 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
 
 
     def test_custom_range_filters_investment_categories_and_operations(self) -> None:
-        """Custom-range statistics and transactions include selected investments only."""
+        """Check both panes and copies for selected funds and inclusive date boundaries."""
 
-        app_core = AppCore.instance()
-        excluded_category = self.add_investment_category("Excluded investment")
-        self.add_operation(InvestmentOperation.Deposit, 100, self.today - timedelta(days=2))
-        self.add_operation(InvestmentOperation.Revaluation, 150, self.today - timedelta(days=1))
-        self.add_operation(InvestmentOperation.Withdrawal, 120, self.today - timedelta(days=1))
-        app_core.db.transaction_query.add_transaction(
-            excluded_category.id,
-            self.today,
-            999,
-            "Excluded deposit",
-            InvestmentOperation.Deposit,
-        )
+        core: AppCore = AppCore.instance()
+        query: TransactionQuery = core.db.transaction_query
+        active: Category = self.add_investment_category("Bonds <USD> & Co.")
+        inactive: Category = self.add_investment_category("Reserve")
+        name: str = "Fund <Core> & Partners"
+        start: date = date(2024, 2, 28)
+        end: date = date(2024, 2, 29)
+        deposit: InvestmentOperation = InvestmentOperation.Deposit
+        query.add_transaction(active.id, date(2024, 2, 27), 100, "Opening", deposit)
+        query.add_transaction(active.id, start, 150, name, InvestmentOperation.Revaluation)
+        query.add_transaction(active.id, end, 120, "", InvestmentOperation.Withdrawal)
+        query.add_transaction(active.id, date(2024, 3, 1), 200, "Later", deposit)
+        query.add_transaction(inactive.id, date(2024, 2, 27), 75, "Held", deposit)
+        self.add_operation(deposit, 999, start)
 
-        custom_range = WindowsRegistry.CustomRangeStatistics
-        selection = custom_range.categories_selection
-        selection.add_categories_to_selection(list(app_core.categories.values()))
-        selection.add_category_to_statistics_list(
-            app_core.categories[self.investment_category.id]
-        )
-        from_date = self.today - timedelta(days=1)
-        custom_range.from_date.setDate(QDate(from_date.year, from_date.month, from_date.day))
-        custom_range.to_date.setDate(QDate(self.today.year, self.today.month, self.today.day))
+        custom_range: CustomRangeStatistics = WindowsRegistry.CustomRangeStatistics
+        view: CustomRangeStatisticsView = WindowsRegistry.CustomRangeStatisticsView
+        selection: CategoriesSelectionByType = custom_range.categories_selection
+        selection.add_categories_to_selection(list(core.categories.values()))
+        self.addCleanup(selection.clear_categories_selection)
+        custom_range.from_date.setDate(QDate(start.year, start.month, start.day))
+        custom_range.to_date.setDate(QDate(end.year, end.month, end.day))
+        self.check_message_shown("no_selected_category", show_custom_range_statistics_view)
+        selection.add_all_categories_to_statistics_list(CategoryType.Investment)
+        selection.remove_category_from_statistics_list(core.categories[self.investment_category.id])
 
-        def _check_statistics_and_transactions() -> None:
-            """Check investment totals, closing value and filtered operation rows."""
-
-            statistics_list = WindowsRegistry.CustomRangeStatisticsView.statistics_list
-            transactions_list = WindowsRegistry.CustomRangeStatisticsView.transactions_list
-            statistics = "".join(
-                statistics_list.item(index).text() for index in range(statistics_list.count())
+        investment: Callable[[int], str] = LanguageStructure.Investments.get_translation
+        statistic: Callable[[int], str] = LanguageStructure.Statistics.get_translation
+        expected_statistics: list[str] = [
+            f"{statistic(4)}0", f"{statistic(24)}0.0",
+            f"{statistic(6)}0 (—)", f"{statistic(26)}0.0",
+            f"{investment(11)}120.0 (—), {investment(15)}50.0 (—)",
+            investment(0), f"{investment(8)}0.0", f"{investment(9)}120.0", f"{investment(10)}50.0",
+        ]
+        for fund, closing, withdrawals, change in (
+            (active, 30.0, 120.0, 50.0), (inactive, 75.0, 0.0, 0.0)
+        ):
+            expected_statistics.append(
+                investment(14).replace("%category%", fund.name)
+                .replace("%value%", str(closing)).replace("%deposits%", "0.0")
+                .replace("%withdrawals%", str(withdrawals)).replace("%change%", str(change))
             )
-            transactions = "".join(
-                transactions_list.item(index).text() for index in range(transactions_list.count())
-            )
-            self.assertIn(LanguageStructure.Investments.get_translation(11), statistics)
-            self.assertIn("120.0", statistics)
-            self.assertIn(LanguageStructure.Investments.get_translation(15), statistics)
-            self.assertIn("50.0", statistics)
-            self.assertIn(self.investment_category.name, statistics)
-            self.assertIn("30.0", statistics)
-            self.assertNotIn(excluded_category.name, statistics)
+        expected_transactions: list[str] = [
+            investment(0), active.name,
+            f"28/02/2024 {investment(3)} 150.0 {name}",
+            f"29/02/2024 {investment(2)} 120.0 {statistic(12)}",
+            f"{inactive.name} {statistic(39)}",
+        ]
 
-            self.assertIn(LanguageStructure.Investments.get_translation(0), transactions)
-            self.assertIn(self.investment_category.name, transactions)
-            self.assertIn(LanguageStructure.Investments.get_translation(2), transactions)
-            self.assertIn(LanguageStructure.Investments.get_translation(3), transactions)
-            self.assertNotIn("100.0", transactions)
-            self.assertNotIn(excluded_category.name, transactions)
-            WindowsRegistry.CustomRangeStatisticsView.done(1)
+        def _check_reports() -> None:
+            """Check every rendered row and ensure copying uses the displayed snapshot."""
 
-        QTimer.singleShot(
-            100,
-            self.catch_failure(_check_statistics_and_transactions),
-        )
+            try:
+                query.add_transaction(active.id, end, 5, "New", deposit)
+                document: QTextDocument = QTextDocument()
+                for rows, button, expected in (
+                    (view.statistics_list, view.copy_statistics, expected_statistics),
+                    (view.transactions_list, view.copy_transactions, expected_transactions),
+                ):
+                    rendered: list[str] = []
+                    for index in range(rows.count()):
+                        document.setHtml(rows.item(index).text())
+                        rendered.append(" ".join(document.toPlainText().split()))
+                    expected_rows: list[str] = [" ".join(row.split()) for row in expected]
+                    self.assertEqual(rendered, expected_rows)
+                    self.click_on_widget(button)
+                    copied: list[str] = app.clipboard().text().splitlines()
+                    self.assertEqual(
+                        [" ".join(row.split()) for row in copied if row.strip()], expected_rows
+                    )
+            finally:
+                view.done(1)
+
+        QTimer.singleShot(100, self.catch_failure(_check_reports))
         show_custom_range_statistics_view()
-        selection.clear_categories_selection()
         qsleep(300)
+
+
+    def test_custom_range_mixed_selection(self) -> None:
+        """Selecting a fund changes both net results, not cash categories or their percentages."""
+
+        core: AppCore = AppCore.instance()
+        query: TransactionQuery = core.db.transaction_query
+        query.delete_transaction(self.income_transaction.id)
+        query.delete_transaction(self.expenses_transaction.id)
+        income_name: str = "Salary <A> & bonus"
+        query.add_transaction(self.income_category.id, date(2024, 2, 28), 300, income_name)
+        query.add_transaction(self.expenses_category.id, date(2024, 2, 29), 100, "Rent")
+        self.add_operation(InvestmentOperation.Deposit, 100, date(2024, 2, 27))
+        self.add_operation(InvestmentOperation.Revaluation, 150, date(2024, 2, 29))
+        self.add_operation(InvestmentOperation.Withdrawal, 120, date(2024, 2, 29))
+        excluded: Category = self.add_investment_category("Index fund")
+        query.add_transaction(
+            excluded.id, date(2024, 2, 28), 999, "Excluded", InvestmentOperation.Deposit
+        )
+
+        custom_range: CustomRangeStatistics = WindowsRegistry.CustomRangeStatistics
+        view: CustomRangeStatisticsView = WindowsRegistry.CustomRangeStatisticsView
+        selection: CategoriesSelectionByType = custom_range.categories_selection
+        selection.add_categories_to_selection(list(core.categories.values()), select_all=True)
+        self.addCleanup(selection.clear_categories_selection)
+        selection.remove_category_from_statistics_list(core.categories[excluded.id])
+        custom_range.from_date.setDate(QDate(2024, 2, 28))
+        custom_range.to_date.setDate(QDate(2024, 2, 29))
+        investment: Callable[[int], str] = LanguageStructure.Investments.get_translation
+        statistic: Callable[[int], str] = LanguageStructure.Statistics.get_translation
+
+        for include_fund, net in (
+            (True, f"{investment(11)}320.0 (106.67%), {investment(15)}250.0 (83.33%)"),
+            (False, f"{statistic(8)}200.0 (66.67%)"),
+        ):
+            with self.subTest(include_fund=include_fund):
+                if not include_fund:
+                    selection.remove_category_from_statistics_list(
+                        core.categories[self.investment_category.id]
+                    )
+                summary: str = self.read_statistics(
+                    show_custom_range_statistics_view, view.statistics_list, view
+                )
+                self.assertEqual(
+                    view.statistics_list.item(2).text(), f"{statistic(6)}100.0 (33.33%)"
+                )
+                self.assertEqual(view.statistics_list.item(4).text(), net)
+                self.assertEqual(self.investment_category.name in summary, include_fund)
+                self.assertEqual(f"<br/><br/>{investment(0)}" in summary, include_fund)
+                self.assertNotIn(excluded.name, summary)
+
+                rows: list[str] = [
+                    html_to_text(view.transactions_list.item(i).text()).strip("\n")
+                    for i in range(view.transactions_list.count())
+                ]
+                self.assertEqual(rows[2], f"28/02/2024{'300.0':>10}{income_name:^32}")
+                self.assertEqual(rows[5], f"29/02/2024{'100.0':>10}{'Rent':^32}")
+                expected_funds: list[str] = [
+                    investment(0), self.investment_category.name,
+                    f"29/02/2024 {investment(3)} 150.0 {statistic(12)}",
+                    f"29/02/2024 {investment(2)} 120.0 {statistic(12)}",
+                ] if include_fund else []
+                self.assertEqual([" ".join(row.split()) for row in rows[6:]], expected_funds)
+
+
+    def test_pickers_reload_for_investment_only_account(self) -> None:
+        """Drop the old account's selection and wrap long names only in the picker label."""
+
+        core: AppCore = AppCore.instance()
+        previous_account: str = core.config.account_name
+        search: SearchWindow = WindowsRegistry.SearchWindow
+        custom_range: CustomRangeStatistics = WindowsRegistry.CustomRangeStatistics
+        for picker in (search.categories_selection, custom_range.categories_selection):
+            picker.add_categories_to_selection(list(core.categories.values()), select_all=True)
+            self.addCleanup(picker.clear_categories_selection)
+
+        name: str = "W" * 48
+        core.db.create_account(SECOND_ACCOUNT_NAME, 0)
+        core.db.category_query.create_category(name, CategoryType.Investment, 0)
+        fund: Category = core.db.category_query.get_category(name, CategoryType.Investment)
+        try:
+            load_account_data(SECOND_ACCOUNT_NAME)
+            for window, show in (
+                (search, show_search_window),
+                (custom_range, show_custom_range_statistics_window),
+            ):
+                picker = window.categories_selection
+
+                def _check_picker() -> None:
+                    """Check available rows, default selection and label geometry."""
+
+                    try:
+                        if window is search and picker.isHidden():
+                            self.click_on_widget(search.categories_selection_button)
+                        self.assertEqual(set(picker.categories), {fund.id})
+                        self.assertEqual(
+                            set(picker.selected_categories_data),
+                            {fund.id} if window is search else set(),
+                        )
+                        for empty_type in (CategoryType.Income, CategoryType.Expense):
+                            self.assertFalse(picker.add_all_buttons[empty_type].isEnabled())
+                            self.assertFalse(picker.remove_all_buttons[empty_type].isEnabled())
+                            self.assertEqual(picker.category_list_layouts[empty_type].count(), 0)
+
+                        picker.category_tabs.setCurrentIndex(
+                            CategoryType.get_index(CategoryType.Investment)
+                        )
+                        qsleep(50)
+                        if window is custom_range:
+                            self.assertEqual(picker.selected_categories_list.count(), 0)
+                            self.click_on_widget(picker.add_all_buttons[CategoryType.Investment])
+                        self.assertEqual(picker.selected_categories_list.count(), 1)
+                        self.assertEqual(picker.get_selected_categories().investments[0].name, name)
+                        self.assertIn(name, picker.selected_categories_list.item(0).text())
+                        label: QLabel = picker.categories[fund.id].category_name
+                        needed: int = label.heightForWidth(label.width())
+                        self.assertGreaterEqual(needed, 2 * label.fontMetrics().height())
+                        self.assertGreaterEqual(label.height(), needed)
+                    finally:
+                        if window is search and not picker.isHidden():
+                            search.toggle_categories_selection()
+                        window.done(1)
+
+                QTimer.singleShot(100, self.catch_failure(_check_picker))
+                show()
+        finally:
+            load_account_data(previous_account)
+            qsleep(300)
 
 
     def test_17_statistics_of_single_type(self) -> None:

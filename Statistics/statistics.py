@@ -3,10 +3,11 @@ from typing import TYPE_CHECKING, TypeAlias, cast
 from datetime import date, timedelta
 from calendar import monthrange
 from collections import defaultdict, Counter
+from html import escape
 from textwrap import dedent
 
 from languages import LanguageStructure
-from project_configuration import CategoryType
+from project_configuration import CategoryType, DISPLAY_DATE_FORMAT
 from GeneralTools.Utils import generate_month_range
 
 from AppObjects.app_core import AppCore
@@ -232,6 +233,7 @@ def _format_category_total_value(
     total_income: float, total_expense: float, days_amount: int, months_amount: int,
 ) -> str:
     """Format a category's period amount and shares, followed by its existing averages."""
+    category_name = escape(category_name)
     income_share: str = _format_percentage(total_value, total_income)
     shares: str = f"{income_share} {LanguageStructure.Statistics.get_translation(42)}"
     if category_type == CategoryType.Expense:
@@ -297,13 +299,13 @@ def add_total_statistics(
         min_category: int = min(ranked, key=ranked.__getitem__)
         total_statistics_list.addItem(
             LanguageStructure.Statistics.get_translation(words[0])
-            + app_core.categories[max_category].name
+            + escape(app_core.categories[max_category].name)
             + f" ({ranked[max_category]}) <br/>"
         )
         if min_category != max_category:
             total_statistics_list.addItem(
                 LanguageStructure.Statistics.get_translation(words[1])
-                + app_core.categories[min_category].name
+                + escape(app_core.categories[min_category].name)
                 + f" ({ranked[min_category]})<br/>"
             )
 
@@ -391,11 +393,11 @@ def add_investments_statistics(
         category_value = investment_statistics.categories_values[category_id]
         statistics_list.addItem(
             LanguageStructure.Investments.get_translation(14)
-            .replace("%category%", app_core.categories[category_id].name)
             .replace("%value%", f"<span style='color:{INVESTMENTS_COLOR}'>{category_value}</span>")
             .replace("%deposits%", f"<span style='color:red'>{category_totals.deposits}</span>")
             .replace("%withdrawals%", f"<span style='color:green'>{category_totals.withdrawals}</span>")
             .replace("%change%", f"<span style='color:{change_color}'>{category_totals.value_change}</span>")
+            .replace("%category%", escape(app_core.categories[category_id].name))
         )
 
 
@@ -805,77 +807,48 @@ def show_custom_range_statistics_view() -> int:
     if investment_statistics is not None:
         add_investments_statistics(WindowsRegistry.CustomRangeStatisticsView.statistics_list, investment_statistics)
     
-    def add_transaction_to_transactions_list(transaction:Transaction) -> None:
-        day = transaction.date.day                
-        month = transaction.date.month
-        year = transaction.date.year
-        item_text = dedent(f"""
-        <table width="100%">
-            <tr>
-                <td width="15%">{day:02}/{month:02}/{year}</td>
-                <td width="20%" align="right">{transaction.value}</td>
-                <td width="65%" align="center">{transaction.name}</td>
-            </tr>
-        </table>
-        """)
-        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(item_text)
-
-    def add_investment_operation_to_transactions_list(transaction:Transaction) -> None:
-        day = transaction.date.day
-        month = transaction.date.month
-        year = transaction.date.year
-        operation_name = get_investment_operation_name(transaction.operation_type)
-        transaction_name = transaction.name or LanguageStructure.Statistics.get_translation(12)
-        item_text = dedent(f"""
-        <table width="100%">
-            <tr>
-                <td width="15%">{day:02}/{month:02}/{year}</td>
-                <td width="25%" align="center">{operation_name}</td>
-                <td width="20%" align="right">{transaction.value}</td>
-                <td width="40%" align="center">{transaction_name}</td>
-            </tr>
-        </table>
-        """)
-        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(item_text)
-    
-    def add_category_to_statistics(categories_transactions:dict[Category, list[Transaction]]) -> None:
+    transactions_list: QListWidget = WindowsRegistry.CustomRangeStatisticsView.transactions_list
+    for categories_transactions, heading in (
+        (Incomes_categories_transactions, LanguageStructure.MainWindow.get_translation(1)),
+        (
+            Expenses_categories_transactions,
+            "<br/><br/>" + LanguageStructure.MainWindow.get_translation(2),
+        ),
+        (
+            Investments_categories_transactions,
+            "<br/><br/>" + LanguageStructure.Investments.get_translation(0),
+        ),
+    ):
+        if not categories_transactions:
+            continue
+        transactions_list.addItem(f"{heading}<br/>")
         for category, category_transactions in categories_transactions.items():
-            if len(category_transactions) == 0:
-                WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
-                    f"<br/>{category.name} {LanguageStructure.Statistics.get_translation(39)}<br/>"
-                )
-            else:
-                WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(f"<br/>{category.name}<br/>")
-                for transaction in category_transactions:
-                    add_transaction_to_transactions_list(transaction)
-    #Transactions list
-    if len(Incomes_categories_transactions):
-        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
-            LanguageStructure.MainWindow.get_translation(1)+"<br/>"
-        )
-        add_category_to_statistics(Incomes_categories_transactions)
-    
-    if len(Expenses_categories_transactions):
-        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
-            "<br/><br/>"+LanguageStructure.MainWindow.get_translation(2)+"<br/>"
-        )
-        add_category_to_statistics(Expenses_categories_transactions)
-
-    if Investments_categories_transactions:
-        WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
-            "<br/><br/>" + LanguageStructure.Investments.get_translation(0) + "<br/>"
-        )
-        for category, category_transactions in Investments_categories_transactions.items():
+            category_heading: str = escape(category.name)
             if not category_transactions:
-                WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
-                    f"<br/>{category.name} {LanguageStructure.Statistics.get_translation(39)}<br/>"
-                )
-                continue
-            WindowsRegistry.CustomRangeStatisticsView.transactions_list.addItem(
-                f"<br/>{category.name}<br/>"
-            )
+                category_heading += f" {LanguageStructure.Statistics.get_translation(39)}"
+            transactions_list.addItem(f"<br/>{category_heading}<br/>")
+
+            is_investment: bool = category.type == CategoryType.Investment
+            name_width: int = 40 if is_investment else 65
             for transaction in category_transactions:
-                add_investment_operation_to_transactions_list(transaction)
+                transaction_name: str = transaction.name or ""
+                operation_cell: str = ""
+                if is_investment:
+                    operation: str = get_investment_operation_name(transaction.operation_type)
+                    operation_cell = f'<td width="25%" align="center">{operation}</td>'
+                    if not transaction_name:
+                        transaction_name = LanguageStructure.Statistics.get_translation(12)
+
+                transactions_list.addItem(dedent(f"""
+                    <table width="100%">
+                        <tr>
+                            <td width="15%">{transaction.date.strftime(DISPLAY_DATE_FORMAT)}</td>
+                            {operation_cell}
+                            <td width="20%" align="right">{transaction.value}</td>
+                            <td width="{name_width}%" align="center">{escape(transaction_name)}</td>
+                        </tr>
+                    </table>
+                """))
 
     logger.debug(f"Custom range statistics window is shown. From date: {from_date} To date: {to_date}")
     return WindowsRegistry.CustomRangeStatisticsView.exec()

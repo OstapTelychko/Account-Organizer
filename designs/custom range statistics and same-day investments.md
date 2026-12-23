@@ -34,8 +34,10 @@ fourth tab. The user chooses a type first, then adds or removes categories.
 ```
 
 * Build the three pages from `CategoryType` in main-window order. Show one
-  scrollable category list at a time. Keep long names wrapped and the bulk
-  buttons reachable without scrolling. Do not reserve space for hidden pages.
+  scrollable category list at a time. Wrap long names, including unbroken
+  words, in the row label only. Keep the original name in the selection and
+  reports. Keep bulk buttons reachable without scrolling.
+  Do not reserve space for hidden pages.
 * Keep one selection keyed by category ID, independent of the active tab.
   Switching tabs never changes it. Each row enables only its applicable action;
   **Add all** and **Remove all** affect only the active type, even after repeated
@@ -84,6 +86,10 @@ Use the same selection for both:
    not income. Reuse the no-transactions row for inactive funds. The two copy
    actions in `Statistics/copy_statistics.py` should copy the displayed lists
    without re-querying or including unselected categories.
+6. Treat category and transaction names as literal text in the picker, Search
+   and both report panes. For example, `Fund <Core> & Partners` must survive
+   both display and copying. Separate copied summary rows and all four fields
+   of investment transactions, keeping the three-column cash format unchanged.
 
 **Example:** Select income 300, expenses 100 and Bonds, but not Index fund.
 Bonds opens at 100, is revalued to 150 and then pays out 120 on the same day.

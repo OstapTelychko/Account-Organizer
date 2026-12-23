@@ -1,19 +1,26 @@
 from __future__ import annotations
-from typing import Callable, cast
-from PySide6.QtCore import QTimer, QDate
-from datetime import date
-import random
 
-from tests.tests_toolkit import DBTestCase, qsleep
+import random
+from datetime import date
+from typing import TYPE_CHECKING, Callable, cast
+
+from PySide6.QtCore import QTimer, QDate
+from PySide6.QtGui import QTextDocument
+
+from tests.tests_toolkit import DBTestCase, OutOfScopeTestCase, qsleep
 from languages import LanguageStructure
 from AppObjects.windows_registry import WindowsRegistry
 from AppObjects.app_core import AppCore
 from project_configuration import CategoryType, InvestmentOperation
 from GUI.category import load_category
 
+if TYPE_CHECKING:
+    from backend.models import Category
+    from GUI.ComplexWidgets.categories_select_by_type import CategoriesSelectionByType
+    from GUI.windows.search import SearchWindow
 
 
-class TestSearch(DBTestCase):
+class TestSearch(DBTestCase, OutOfScopeTestCase):
     """
     Performs tests on the search transactions functionality.
     """
@@ -36,7 +43,7 @@ class TestSearch(DBTestCase):
         Opens the search window.
         """
 
-        QTimer.singleShot(10, func)
+        QTimer.singleShot(10, self.catch_failure(func))
         self.click_on_widget(WindowsRegistry.MainWindow.search)
     
 
@@ -333,10 +340,12 @@ class TestSearch(DBTestCase):
     def test_investments_are_selected_by_default_and_excluded_from_regular_sums(self) -> None:
         """Search includes Investments by default without counting them as income or expenses."""
 
-        app_core = AppCore.instance()
-        app_core.db.category_query.create_category("Search investments", CategoryType.Investment, 0)
-        category = app_core.db.category_query.get_category(
-            "Search investments", CategoryType.Investment
+        app_core: AppCore = AppCore.instance()
+        category_name: str = "Bonds <USD> & Co."
+        transaction_name: str = "Test <Core> deposit"
+        app_core.db.category_query.create_category(category_name, CategoryType.Investment, 0)
+        category: Category = app_core.db.category_query.get_category(
+            category_name, CategoryType.Investment
         )
         if category is None:
             raise ValueError("Created Investments category was not found")
@@ -347,39 +356,65 @@ class TestSearch(DBTestCase):
             category.id,
             date.today(),
             4000,
-            "Test Bond deposit",
+            transaction_name,
             InvestmentOperation.Deposit,
         )
 
         def _check_investment_search() -> None:
-            """Verify default selection, result filtering and unchanged totals."""
+            """Verify default results, literal names, totals and independent tab actions."""
 
-            categories_selection = WindowsRegistry.SearchWindow.categories_selection
-            self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection_button)
-            self.assertIn(category.id, categories_selection.selected_categories_data)
+            window: SearchWindow = WindowsRegistry.SearchWindow
+            picker: CategoriesSelectionByType = window.categories_selection
+            investment: Callable[[int], str] = LanguageStructure.Investments.get_translation
+            search: Callable[[int], str] = LanguageStructure.Search.get_translation
+            try:
+                self.click_on_widget(window.categories_selection_button)
+                selected_ids: set[int] = set(app_core.categories)
+                self.assertEqual(set(picker.selected_categories_data), selected_ids)
+                document: QTextDocument = QTextDocument()
+                document.setHtml(picker.selected_categories_list.item(2).text())
+                self.assertEqual(document.toPlainText(), f"3. {category_name} ({investment(0)})")
 
-            result = self.fill_search_fields_and_perform_search(search_name="Test")
-            self.assertIn("Test Bond deposit", result)
-            self.assertIn(f"({category.name},", result)
-            self.assertEqual(
-                WindowsRegistry.SearchWindow.income_transactions_sum.text(),
-                LanguageStructure.Search.get_translation(8).replace("%income_sum%", "1000.0"),
-            )
-            self.assertEqual(
-                WindowsRegistry.SearchWindow.expense_transactions_sum.text(),
-                LanguageStructure.Search.get_translation(9).replace("%expense_sum%", "1000.0"),
-            )
+                document.setHtml(self.fill_search_fields_and_perform_search(search_name="Test"))
+                self.assertIn(
+                    f"{transaction_name} ({category_name}, {investment(1)})", document.toPlainText()
+                )
+                self.assertEqual(
+                    window.transaction_amount.text(), search(7).replace("%transaction_amount%", "3")
+                )
+                self.assertEqual(
+                    window.income_transactions_sum.text(), search(8).replace("%income_sum%", "1000.0")
+                )
+                self.assertEqual(
+                    window.expense_transactions_sum.text(), search(9).replace("%expense_sum%", "1000.0")
+                )
 
-            self.click_on_widget(WindowsRegistry.SearchWindow.categories_selection_button)
-            categories_selection.category_tabs.setCurrentIndex(
-                CategoryType.get_index(CategoryType.Investment)
-            )
-            self.click_on_widget(
-                categories_selection.remove_all_buttons[CategoryType.Investment]
-            )
-            result = self.fill_search_fields_and_perform_search(search_name="Test")
-            self.assertNotIn("Test Bond deposit", result)
-            WindowsRegistry.SearchWindow.done(0)
+                self.click_on_widget(window.categories_selection_button)
+                for buttons, update in (
+                    (picker.remove_all_buttons, selected_ids.remove),
+                    (picker.add_all_buttons, selected_ids.add),
+                ):
+                    for category_id, item in picker.categories.items():
+                        category_type: str = item.category.type
+                        picker.category_tabs.setCurrentIndex(CategoryType.get_index(category_type))
+                        self.click_on_widget(buttons[category_type])
+                        update(category_id)
+                        self.assertEqual(set(picker.selected_categories_data), selected_ids)
+                        self.assertFalse(buttons[category_type].isEnabled())
+                        self.assertEqual(item.add_category_button.isEnabled(), category_id not in selected_ids)
+                        self.assertEqual(item.remove_category_button.isEnabled(), category_id in selected_ids)
+
+                picker.category_tabs.setCurrentIndex(CategoryType.get_index(CategoryType.Investment))
+                self.click_on_widget(picker.remove_all_buttons[CategoryType.Investment])
+                document.setHtml(self.fill_search_fields_and_perform_search(search_name="Test"))
+                self.assertNotIn(transaction_name, document.toPlainText())
+                self.assertIn(self.test_income_transaction_name, document.toPlainText())
+                self.assertIn(self.test_expenses_transaction_name, document.toPlainText())
+                self.assertEqual(
+                    window.transaction_amount.text(), search(7).replace("%transaction_amount%", "2")
+                )
+            finally:
+                window.done(0)
 
         self.open_search_window(_check_investment_search)
 

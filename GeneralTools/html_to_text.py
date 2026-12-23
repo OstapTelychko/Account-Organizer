@@ -69,25 +69,23 @@ class HTMLToTextParser(HTMLParser):
             self.in_table = False
         
 
-    def format_table_row(self, cells: list[dict[str, str|int]]) -> str:
-        row_text = ""
+    def format_table_row(self, cells: list[dict[str, str | int]]) -> str:
+        """Pad transaction cells and separate four-column investment rows explicitly."""
+        columns: list[str] = []
         for cell in cells:
-            data = str(cell["data"])
-            width = int(int(cell["width"]) * self.max_line_width / 100)
-            align = cell["align"]
+            data: str = str(cell["data"])
+            width: int = int(int(cell["width"]) * self.max_line_width / 100)
+            align: str | int = cell["align"]
 
-            if align == 'left':
-                formatted_data = data.ljust(width)
-            elif align == 'center':
-                formatted_data = data.center(width)
+            if align == 'center':
+                columns.append(data.center(width))
             elif align == 'right':
-                formatted_data = data.rjust(width)
+                columns.append(data.rjust(width))
             else:
-                formatted_data = data.ljust(width)
+                columns.append(data.ljust(width))
 
-            row_text += formatted_data
-
-        return row_text
+        separator: str = " " if len(cells) == 4 else ""
+        return separator.join(columns)
 
 
     def get_text(self) -> str:
