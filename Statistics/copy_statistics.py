@@ -129,10 +129,7 @@ def copy_custom_range_statistics() -> None:
     if WindowsRegistry.CustomRangeStatisticsView.copy_statistics.isEnabled():
         WindowsRegistry.CustomRangeStatisticsView.copy_statistics.setEnabled(False)
         statistics = WindowsRegistry.CustomRangeStatisticsView.statistics_list
-        result = ""
-
-        for row in range(statistics.count()):
-            result += statistics.item(row).text()
+        result: str = "\n".join(statistics.item(row).text() for row in range(statistics.count()))
 
         app.clipboard().setText(html_to_text(result))
         show_information_message(LanguageStructure.Statistics.get_translation(36))

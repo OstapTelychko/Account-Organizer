@@ -1,5 +1,6 @@
-from typing import cast
 from datetime import date
+from html import escape
+from typing import cast
 
 from AppObjects.windows_registry import WindowsRegistry
 from AppObjects.app_core import AppCore
@@ -17,9 +18,10 @@ def show_search_window() -> None:
     """Show search window."""
 
     categories = list(AppCore.instance().categories.values())
-    WindowsRegistry.SearchWindow.categories_selection.add_categories_to_selection(categories)
-    WindowsRegistry.SearchWindow.categories_selection.add_all_incomes_categories.click()
-    WindowsRegistry.SearchWindow.categories_selection.add_all_expenses_categories.click()
+    WindowsRegistry.SearchWindow.categories_selection.add_categories_to_selection(
+        categories,
+        select_all=True,
+    )
     WindowsRegistry.SearchWindow.exec()
 
 
@@ -56,7 +58,7 @@ def perform_search() -> None | int:
     if 0 < len(search_name) < 2:
         return WindowsRegistry.Messages.search_name_too_short.exec()
     
-    if not any([search_name, search_value]):
+    if not search_name and search_value is None:
         return WindowsRegistry.Messages.empty_search_fields.exec()
     
     
@@ -76,12 +78,9 @@ def perform_search() -> None | int:
     logger.debug(f"Found {len(transactions)} transactions matching search criteria")
 
     for transaction in transactions:
-        transaction_name = transaction.name
-        if transaction_name == "":
-            transaction_name = LanguageStructure.Statistics.get_translation(12)
-        
+        transaction_name: str = transaction.name or LanguageStructure.Statistics.get_translation(12)
         category = app_core.categories[transaction.category_id]
-        category_text = category.name
+        category_text: str = escape(category.name)
         if category.type == CategoryType.Income:
             transaction_color = "rgb(0,205,0)"
         elif category.type == CategoryType.Investment:
@@ -91,8 +90,8 @@ def perform_search() -> None | int:
             transaction_color = "rgb(205,0,0)"
 
         WindowsRegistry.SearchWindow.transactions_list.addItem(
-            f"<b style='color:{transaction_color}'>{transaction_name}</b> ({category_text}) <br>"
-            f"Date: <b>{transaction.date}</b>  Value: <b>{transaction.value}</b>"
+            f"<b style='color:{transaction_color}'>{escape(transaction_name)}</b> "
+            f"({category_text}) <br>Date: <b>{transaction.date}</b>  Value: <b>{transaction.value}</b>"
         )
 
     transaction_amount = len(transactions)

@@ -34,6 +34,6 @@ Measures each key of `languages.json` (path without the language) in every langu
 - Inherit `DBTestCase, OutOfScopeTestCase`; set `TIMEOUT_SEC` if a test opens several windows.
 - Modal windows block on `exec()`: schedule the next step first with `QTimer.singleShot(100, self.catch_failure(callback))`, then trigger the window. Close message windows with `message.ok_button.click()` and the parent with `done(1)`, then `qsleep(300)` before asserting the DB.
 - Call app functions directly (`show_add_transaction_window(name)`, `remove_transaction(table, id)`) for extra categories instead of calling `activate_categories()` again.
-- Use explicit dates and `current_date` arguments; use different dates when same-day ordering matters (Investments revaluations are applied after deposits/withdrawals of that day).
+- Use explicit dates and `current_date` arguments; test both entry orders when same-day Investments ordering matters (operations on one date are applied by transaction ID).
 - In `tearDown` restore the viewed month (`set_month_and_year(today.month, today.year)`), call `super().tearDown()`, then `calculate_current_balance()`.
 - Read table cells with `DesktopQtToolkit.Utils.get_table_widget_item` (mypy treats `item()` as optional).

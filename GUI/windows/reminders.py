@@ -9,9 +9,12 @@ from project_configuration import MIN_TRANSACTION_VALUE, MAX_TRANSACTION_VALUE, 
 
 from DesktopQtToolkit.sub_window import SubWindow
 from DesktopQtToolkit.create_button import create_button
-from DesktopQtToolkit.table_widget import CustomTableWidget
+from DesktopQtToolkit.table_widget import (
+    CustomTableWidget, WrappingItemDelegate,
+)
 from DesktopQtToolkit.strict_double_validator import StrictDoubleValidator
 from DesktopQtToolkit.create_wrapper_widget import create_wrapper_widget
+from DesktopQtToolkit.default_label import WrappingLabel
 
 from GUI.gui_constants import ALIGN_H_CENTER, ALIGN_V_CENTER, BASIC_FONT
 
@@ -31,11 +34,11 @@ class PendingReminderRow(QWidget):
         self.setProperty("class", "wrapper")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        self.name_label = QLabel()
+        self.name_label: WrappingLabel = WrappingLabel()
         self.name_label.setFont(BASIC_FONT)
         self.name_label.setProperty("class", "light-text")
 
-        self.category_label = QLabel()
+        self.category_label: WrappingLabel = WrappingLabel()
         self.category_label.setFont(BASIC_FONT)
         self.category_label.setProperty("class", "light-text")
 
@@ -51,8 +54,8 @@ class PendingReminderRow(QWidget):
 
         self.row_layout = QHBoxLayout()
         self.row_layout.setSpacing(20)
-        self.row_layout.addWidget(self.name_label, 2, alignment=ALIGN_V_CENTER)
-        self.row_layout.addWidget(self.category_label, 2, alignment=ALIGN_V_CENTER)
+        self.row_layout.addWidget(self.name_label, 2)
+        self.row_layout.addWidget(self.category_label, 2)
         self.row_layout.addWidget(self.value_label, 1, alignment=ALIGN_V_CENTER)
         self.row_layout.addWidget(self.pay_button, alignment=ALIGN_V_CENTER)
         self.row_layout.addWidget(self.ignore_checkbox, alignment=ALIGN_V_CENTER)
@@ -89,10 +92,12 @@ class PendingRemindersWindow(SubWindow):
 
         self.rows_layout = QVBoxLayout()
         self.rows_layout.setSpacing(15)
-        self.rows_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self.rows_wrapper = QWidget()
-        self.rows_wrapper.setLayout(self.rows_layout)
+        # AlignTop would limit the rows to their unwrapped height.
+        rows_wrapper_layout: QVBoxLayout = QVBoxLayout(self.rows_wrapper)
+        rows_wrapper_layout.addLayout(self.rows_layout)
+        rows_wrapper_layout.addStretch(1)
 
         self.rows_scroll_area = QScrollArea()
         self.rows_scroll_area.setWidgetResizable(True)
@@ -129,12 +134,27 @@ class RemindersManagementWindow(SubWindow):
         self.reminders_table.setMinimumSize(750, 220)
         self.reminders_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.reminders_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.reminders_table.setVerticalScrollMode(
+            QAbstractItemView.ScrollMode.ScrollPerPixel
+        )
 
-        header = self.reminders_table.horizontalHeader()
+        header: QHeaderView = self.reminders_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)# Name
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)# Category
+        for column in (0, 1):  # Reminder name and category
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+            self.reminders_table.setItemDelegateForColumn(
+                column, WrappingItemDelegate(self.reminders_table)
+            )
         header.setFont(BASIC_FONT)
+
+        rows: QHeaderView = self.reminders_table.verticalHeader()
+        rows.setMinimumSectionSize(rows.defaultSectionSize())
+        rows.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        # Stretch sections report their old width inside sectionResized.
+        header.sectionResized.connect(
+            self.reminders_table.resizeRowsToContents,
+            Qt.ConnectionType.QueuedConnection,
+        )
 
         self.reminder_name = QLineEdit()
         self.reminder_name.setFont(BASIC_FONT)

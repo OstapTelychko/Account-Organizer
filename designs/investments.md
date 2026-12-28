@@ -26,7 +26,7 @@ Example: income 10000, deposit 4000 into bonds → main window shows `Balance: 6
 ### 1.1. Asset value calculation
 A revaluation stores the **absolute market value** entered by the user (not the delta). This keeps values correct when a forgotten deposit is added before an existing revaluation later.
 
-Operations of one category are processed ordered by date, where on the same date deposits and withdrawals come before a revaluation. The entered market value already includes that day's deposits/withdrawals, e.g. old value 32756, the fund grew to 35000, the user deposits 4000 and enters 39000 → value change = 39000 − (32756 + 4000) = +2244.
+Operations of one category are processed by date and then transaction ID, so operations on the same date follow their entry order. An unsaved operation is considered after saved operations on that date. A revaluation stores the absolute value at that point in the sequence; later deposits and withdrawals change it normally. For example, with an old value of 32756, the fund grows to 35000, the user revalues it to 35000 and then deposits 4000: the revaluation change is +2244 and the final value is 39000. If the deposit is entered first, the revaluation's entered value already includes it.
 
 Processing rules:
 *   `value_after(deposit) = value_before + deposit`
@@ -147,7 +147,7 @@ New keys in `languages.json` for **English, Українська and Polski** (t
 3.  **Revaluation up/down/zero:** value 4000, revalue 5200 → change +1200, investments label 5200; revalue 0 → change −5200, value 0. Cash unchanged in all cases.
 4.  **DCA after revaluation:** deposit 1000, revalue 1300, deposit 1000 → value 2300.
 5.  **Forgotten earlier deposit:** deposit 1000 (Jan 5), revalue 1300 (Jan 31), then add deposit 500 (Jan 10) → value stays 1300, change becomes −200.
-6.  **Same-day order:** value 32756, deposit 4000 and revaluation 39000 on the same day → value 39000, change +2244.
+6.  **Same-day order:** value 32756, revaluation 35000 and then deposit 4000 on the same day → value 39000, change +2244. Verify that a withdrawal after a same-day revaluation uses the revalued value for validation.
 7.  **Invariant:** `value == deposits - withdrawals + sum(changes)` for a mixed timeline.
 8.  **Several assets:** total investments value is the sum of categories; another account's investments are excluded.
 

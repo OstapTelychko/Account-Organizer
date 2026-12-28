@@ -7,7 +7,10 @@ from tests.tests_toolkit import DBTestCase, OutOfScopeTestCase, qsleep
 
 from languages import LanguageStructure
 from backend.models import Category
+from DesktopQtToolkit.default_label import WrappingLabel
+from GUI.category import load_category
 from GUI.gui_constants import app
+from AppManagement.category import show_change_category_position
 from AppManagement.shortcuts.shortcuts_actions import move_category_focus
 from project_configuration import CategoryType
 
@@ -17,8 +20,10 @@ from AppObjects.logger import get_logger
 
 if TYPE_CHECKING:
     from typing import Callable
+    from PySide6.QtWidgets import QScrollArea
     from AppObjects.category import Category as GUICategory
     from DesktopQtToolkit.message_window import MessageWindow
+    from GUI.windows.category import ChangeCategoryPositionWindow
 
 
 logger = get_logger(__name__)
@@ -173,6 +178,67 @@ class TestCategory(DBTestCase, OutOfScopeTestCase):
 
         qsleep(500)
     
+
+    def test_long_name_in_position_window(self) -> None:
+        """Wrap a long category in the list, then move it by its raw name."""
+
+        core: AppCore = AppCore.instance()
+        self.select_correct_tab(core.categories[self.income_category.id])
+        name: str = "<b>" + "W" * 43 + "</b>"
+        core.db.category_query.create_category(name, CategoryType.Income, 1)
+        category: Category = core.db.category_query.get_category(
+            name, CategoryType.Income
+        )
+        core.categories[category.id] = load_category(
+            category, core.db, core.current_year, core.current_month
+        )
+        window: ChangeCategoryPositionWindow = (
+            WindowsRegistry.ChangeCategoryPositionWindow
+        )
+
+        def check_list() -> None:
+            """Check the visible name in the list of other categories."""
+
+            try:
+                labels: list[WrappingLabel] = (
+                    window.categories_list_window.findChildren(WrappingLabel)
+                )
+                self.assertEqual(len(labels), 1)
+                self.assert_wrapped_name(labels[0], name)
+                scroll: QScrollArea = window.categories_list_scroll
+                self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+            finally:
+                window.done(1)
+
+        QTimer.singleShot(100, self.catch_failure(check_list))
+        show_change_category_position(self.income_category.name)
+
+        def move_category() -> None:
+            """Check the updated preview and title before saving."""
+
+            try:
+                for label in (
+                    window.preview_category_name, window.sub_window_title
+                ):
+                    self.assertEqual(label.text(), name)
+                    self.assertGreaterEqual(
+                        label.height(), label.heightForWidth(label.width())
+                    )
+                window.new_position.setText("0")
+                self.click_on_widget(window.enter_new_position)
+            finally:
+                if window.isVisible():
+                    window.done(1)
+
+        QTimer.singleShot(100, self.catch_failure(move_category))
+        show_change_category_position(name)
+        moved: Category = core.db.category_query.get_category_by_id(
+            category.id
+        )
+        self.assertEqual(moved.position, 0)
+        self.assertEqual(moved.name, name)
+        self.assertEqual(core.categories[category.id].name_label.text(), name)
+
 
     def test_5_copy_month_transactions(self) -> None:
         """Test copying monthly transactions to the clipboard."""

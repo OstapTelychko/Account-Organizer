@@ -130,6 +130,7 @@ Create a new migration via Alembic (e.g., `alembic revision -m "add_monthly_remi
         *   Closing the window without "Confirm & Close" discards ignore marks (nothing is skipped).
 *   **`RemindersManagementWindow`** (`GUI/windows/reminders.py`):
     *   Create, edit, delete reminders of the current account.
+    *   Wrap reminder and category names in the table, even without spaces. Adjust row heights to the column widths without changing the original names.
     *   Fields: name (min 3 chars), category (mandatory), value (optional), day (optional, 1–31).
     *   Validation errors use the existing message window.
 *   **Settings window, General section** (`GUI/windows/settings.py`):

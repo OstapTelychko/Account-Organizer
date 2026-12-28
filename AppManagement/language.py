@@ -189,6 +189,11 @@ def change_language() -> None:
         LanguageStructure.GeneralManagement.get_translation(9),
         LanguageStructure.GeneralManagement.get_translation(10)
     )
+    WindowsRegistry.CustomRangeStatistics.categories_selection.set_category_type_translations(
+        LanguageStructure.MainWindow.get_translation(1),
+        LanguageStructure.MainWindow.get_translation(2),
+        LanguageStructure.Investments.get_translation(0),
+    )
     WindowsRegistry.CustomRangeStatisticsView.setWindowTitle(
         LanguageStructure.Statistics.get_translation(34)
     )
@@ -302,6 +307,11 @@ def change_language() -> None:
     WindowsRegistry.SearchWindow.categories_selection.set_translation_to_add_and_remove_all_categories_buttons(
         LanguageStructure.GeneralManagement.get_translation(9),
         LanguageStructure.GeneralManagement.get_translation(10)
+    )
+    WindowsRegistry.SearchWindow.categories_selection.set_category_type_translations(
+        LanguageStructure.MainWindow.get_translation(1),
+        LanguageStructure.MainWindow.get_translation(2),
+        LanguageStructure.Investments.get_translation(0),
     )
     WindowsRegistry.SearchWindow.transaction_amount.setText(
         LanguageStructure.Search.get_translation(7).replace(

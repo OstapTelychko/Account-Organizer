@@ -2,6 +2,7 @@ New features:
   ☐ empty @don't-touch
   ☐ add auto paste into name date and value fields in transaction creation window if user copied transaction from another or the same category
   ☐ add option to change account position in switch account window
+  ☐ add Charts and more ui to statistics
 	
 Updates to existing features:
   ☐ empty @don't-touch
@@ -22,7 +23,7 @@ Project life improvements:
 Bugs:
   ☐ empty @don't-touch
   ☐ fix issue with erasing values for anomalous transactions values is almost impossible and allow user to use "," in transactions but convert it to "." 
-  ☐ add investments categories into custom range statistics (add 3 tabs in the middle instead of 2 sections of categories) and fix issue with adding reevaluation and deposit or withdraw on same day
+  ☐ add investments categories into custom range statistics (add 3 tabs in the middle instead of 2 sections of categories) and fix issue with adding reevaluation and deposit or withdraw on same day @started(26-12-22 00:28)
   
 Release:
   ☐ empty @don't-touch

@@ -1,12 +1,73 @@
+"""Table widgets, item delegates and sortable cells."""
+
 from __future__ import annotations
-from typing import TYPE_CHECKING, overload, Any
-from PySide6.QtWidgets import QTableWidget, QApplication, QTableWidgetItem
-from PySide6.QtCore import Qt
+
+from typing import TYPE_CHECKING, Any, cast, overload
+
+from PySide6.QtCore import QRegularExpression, QSize, Qt
+from PySide6.QtWidgets import (
+    QApplication, QStyle, QStyledItemDelegate, QTableWidget, QTableWidgetItem,
+)
+
 from DesktopQtToolkit.Utils import get_table_widget_item
 
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QWidget
+    from typing import Protocol
+    from PySide6.QtCore import (
+        QModelIndex, QPersistentModelIndex, QRect,
+        QRegularExpressionMatchIterator,
+    )
     from PySide6.QtGui import QKeyEvent, QWheelEvent, QPixmap, QIcon
+    from PySide6.QtWidgets import QStyleOptionViewItem, QWidget
+
+    class _ItemFields(Protocol):
+        """View-item fields missing from the PySide6 style option stubs."""
+
+        rect: QRect
+        text: str
+        widget: QWidget | None
+
+
+class WrappingItemDelegate(QStyledItemDelegate):
+    """Let Qt wrap oversized words without modifying the table item."""
+
+    _grapheme: QRegularExpression = QRegularExpression(r"\X")
+
+    def initStyleOption(
+        self,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        """Use the same display-only breaks for sizing and painting."""
+
+        super().initStyleOption(option, index)
+        cell: _ItemFields = cast("_ItemFields", option)
+        width: int = cell.rect.width()
+        if cell.widget is None or width <= 0:
+            return
+
+        style: QStyle = cell.widget.style()
+        words: list[str] = cell.text.split(" ")
+        for position, word in enumerate(words):
+            # Measure with the same padding and font as the painted cell.
+            cell.text = word
+            hint: QSize = style.sizeFromContents(
+                QStyle.ContentsType.CT_ItemViewItem,
+                option,
+                QSize(),
+                cell.widget,
+            )
+            if hint.width() <= width:
+                continue
+
+            matches: QRegularExpressionMatchIterator = (
+                self._grapheme.globalMatch(word)
+            )
+            graphemes: list[str] = []
+            while matches.hasNext():
+                graphemes.append(matches.next().captured())
+            words[position] = "\u200b".join(graphemes)
+        cell.text = " ".join(words)
 
 
 # pyright: reportIncompatibleMethodOverride=false

@@ -46,7 +46,8 @@ class SearchQuery:
             Arguments
             ---------
                 `name_substring` : (str) - Substring to search in transaction names.
-                `value` : (float) - Value to search in transaction values.
+                `value` : (float | None) - Amount to compare, including zero.
+                    Use `None` to skip the amount filter.
                 `value_operand` : (str) - Operand to use for value comparison.
                 `from_date` : (date) - Start date of the date range.
                 `to_date` : (date) - End date of the date range.
@@ -58,7 +59,7 @@ class SearchQuery:
             Transaction.category_id.in_(categories_id)
         ]
 
-        if value:
+        if value is not None:
             operand_func = self.values_operands[value_operand]
             filters.append(operand_func(Transaction.value, value))
 
@@ -82,7 +83,7 @@ class SearchQuery:
         stmt = stmt.where(*filters)
 
         # Apply ordering based on search type
-        if not name_substring and value:
+        if not name_substring and value is not None:
             # Order by value if value filter is applied
             if value_operand in (">=", ">"):
                 stmt = stmt.order_by(Transaction.value.asc())
