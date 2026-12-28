@@ -58,6 +58,9 @@ fourth tab. The user chooses a type first, then adds or removes categories.
   `GUI/windows/search.py` to size the tabbed picker instead of two named scroll
   areas. Keep the results toggle, operation labels and income/expense sums:
   matched investments count as results but do not contribute to either sum.
+  A blank amount skips the value filter. A typed `0` is a valid criterion
+  even without a name: `= 0` finds revaluations to zero, not withdrawals
+  that leave a zero balance.
 * Refresh both pickers in `AppManagement/language.py`. Reuse the main-window
   type labels, investment operation names and existing selection actions.
   Check English, Ukrainian and Polish, both themes and long category names.

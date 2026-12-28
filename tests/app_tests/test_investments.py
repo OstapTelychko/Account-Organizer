@@ -664,6 +664,60 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
         self.assertEqual(app_core.investments_value, 0)
 
 
+    def test_search_zero_revaluation(self) -> None:
+        """Filter by a typed zero and order matches by their stored value."""
+
+        day: date = date(2024, 2, 29)
+        self.add_operation(InvestmentOperation.Deposit, 100, day)
+        self.add_operation(InvestmentOperation.Revaluation, 0, day)
+        window: SearchWindow = WindowsRegistry.SearchWindow
+        deposit: str = LanguageStructure.Investments.get_translation(1)
+        revaluation: str = LanguageStructure.Investments.get_translation(3)
+        for field in (
+            window.date_selection.search_from_date,
+            window.date_selection.search_to_date,
+        ):
+            self.addCleanup(field.setDate, field.date())
+
+        def check_results() -> None:
+            """Distinguish an empty search from comparisons against zero."""
+
+            try:
+                window.date_selection.search_from_date.setDate(
+                    QDate(day.year, day.month, day.day)
+                )
+                window.date_selection.select_month_range()
+                window.search_name.clear()
+                window.search_value.clear()
+                self.check_message_shown(
+                    "empty_search_fields", window.search.click
+                )
+                QTest.keyClicks(window.search_value, "0")
+                self.assertEqual(window.search_value.text(), "0")
+
+                results: QListWidget = window.transactions_list
+                for operand, expected in (
+                    ("=", [revaluation]),
+                    ("!=", [deposit]),
+                    ("<", []),
+                    (">", [deposit]),
+                    ("<=", [revaluation]),
+                    (">=", [revaluation, deposit]),
+                ):
+                    window.value_operands.setCurrentText(operand)
+                    self.click_on_widget(window.search)
+                    self.assertEqual(results.count(), len(expected), operand)
+                    for row, operation in enumerate(expected):
+                        self.assertIn(operation, results.item(row).text())
+            finally:
+                window.search_value.clear()
+                window.value_operands.setCurrentText("=")
+                window.done(1)
+
+        QTimer.singleShot(100, self.catch_failure(check_results))
+        show_search_window()
+
+
     def test_11_delete_last_investment_category(self) -> None:
         """Deleting the last Investments category restores cash, hides the label and keeps its reminders waiting."""
 

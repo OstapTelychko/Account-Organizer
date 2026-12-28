@@ -58,7 +58,7 @@ def perform_search() -> None | int:
     if 0 < len(search_name) < 2:
         return WindowsRegistry.Messages.search_name_too_short.exec()
     
-    if not any([search_name, search_value]):
+    if not search_name and search_value is None:
         return WindowsRegistry.Messages.empty_search_fields.exec()
     
     

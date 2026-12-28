@@ -38,7 +38,11 @@ class SearchWindow(SubWindow):
         self.search_value = QLineEdit()
         self.search_value.setMinimumWidth(180)
         self.search_value.setPlaceholderText("Transaction value")
-        self.search_value.setValidator(StrictDoubleValidator(MIN_TRANSACTION_VALUE, MAX_TRANSACTION_VALUE, 2))
+        self.value_validator: StrictDoubleValidator = StrictDoubleValidator(
+            MIN_TRANSACTION_VALUE, MAX_TRANSACTION_VALUE, 2
+        )
+        self.value_validator.inclusive_bottom = True
+        self.search_value.setValidator(self.value_validator)
 
         self.value_layout = QHBoxLayout()
         self.value_layout.addWidget(self.value_operands)
