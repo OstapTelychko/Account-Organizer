@@ -1,10 +1,12 @@
 from __future__ import annotations
 from datetime import date
 from functools import partial
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer, Qt
 
 from tests.tests_toolkit import DBTestCase, OutOfScopeTestCase, qsleep
+from DesktopQtToolkit.Utils import get_table_widget_item
 from languages import LanguageStructure
 from project_configuration import CategoryType
 from backend.models import MonthlyReminder
@@ -15,8 +17,17 @@ from AppObjects.app_exceptions import ReminderValidationError
 from AppManagement.account import load_account_data
 from AppManagement.balance import calculate_current_balance
 from AppManagement.date import set_month_and_year
-from AppManagement.reminders_logic import create_reminder, check_pending_reminders, ignore_reminders,\
-    show_pending_reminders, clear_pending_reminder_rows
+from AppManagement.reminders_logic import (
+    create_reminder, check_pending_reminders, ignore_reminders,
+    show_pending_reminders, clear_pending_reminder_rows,
+    show_reminders_management_window,
+)
+
+if TYPE_CHECKING:
+    from DesktopQtToolkit.table_widget import CustomTableWidget
+    from GUI.windows.reminders import (
+        PendingReminderRow, PendingRemindersWindow, RemindersManagementWindow,
+    )
 
 REMINDERS_LOGGER = "AppManagement.reminders_logic"
 SECOND_ACCOUNT_NAME = "Reminders second account"
@@ -194,6 +205,36 @@ class TestReminders(DBTestCase, OutOfScopeTestCase):
             ),
             "Paid transaction hasn't been added to the covered month"
         )
+
+
+    def test_long_names_in_pending_row(self) -> None:
+        """Keep long names and payment controls inside the viewport."""
+
+        category_name: str = "M" * 50
+        category_id: int = self.expenses_category.id
+        AppCore.instance().db.category_query.rename_category(
+            category_id, category_name
+        )
+        reminder: MonthlyReminder = create_reminder(
+            "W" * 100, category_id, 300, 5, self.previous_month_start
+        )
+        window: PendingRemindersWindow = WindowsRegistry.PendingRemindersWindow
+
+        def check_row() -> None:
+            """Check that the row accommodates all lines of the longer name."""
+
+            try:
+                row: PendingReminderRow = window.reminder_rows[reminder.id]
+                self.assertEqual(
+                    window.rows_scroll_area.horizontalScrollBar().maximum(), 0
+                )
+                self.assert_wrapped_name(row.name_label, reminder.name)
+                self.assert_wrapped_name(row.category_label, category_name)
+            finally:
+                window.done(1)
+
+        QTimer.singleShot(100, self.catch_failure(check_row))
+        show_pending_reminders(self.today)
 
 
     def test_12_mixed_skip_and_pay(self) -> None:
@@ -417,3 +458,55 @@ class TestReminders(DBTestCase, OutOfScopeTestCase):
         QTimer.singleShot(200, self.catch_failure(_open_management_window))
         self.click_on_widget(WindowsRegistry.MainWindow.settings)
         qsleep(300)
+
+
+    def test_management_table_wraps_long_names(self) -> None:
+        """Fit both name columns and keep the original reminder editable."""
+
+        name: str = "W" * 100
+        category: str = "M" * 50
+        phrase: str = (
+            "Monthly payment for the family subscription "
+            "including all household members"
+        )
+        expense_id: int = self.expenses_category.id
+        AppCore.instance().db.category_query.rename_category(
+            expense_id, category
+        )
+        create_reminder(name, self.income_category.id, 100, 1, self.today)
+        create_reminder("Rent", expense_id, 300, 2, self.today)
+        create_reminder(phrase, self.income_category.id, 50, 3, self.today)
+        window: RemindersManagementWindow = (
+            WindowsRegistry.RemindersManagementWindow
+        )
+
+        def check_rows() -> None:
+            """Check the actual row heights before and after widening."""
+
+            table: CustomTableWidget = window.reminders_table
+            width: int = window.width()
+            try:
+                for row, column, text in (
+                    (0, 0, name), (1, 1, category), (2, 0, phrase)
+                ):
+                    self.assertEqual(
+                        get_table_widget_item(table, row, column).text(), text
+                    )
+                    needed: int = table.fontMetrics().boundingRect(
+                        0, 0, table.columnWidth(column), 0,
+                        Qt.TextFlag.TextWrapAnywhere, text,
+                    ).height()
+                    self.assertGreaterEqual(table.rowHeight(row), needed)
+
+                table.selectRow(0)
+                self.assertEqual(window.reminder_name.text(), name)
+                narrow_height: int = table.rowHeight(0)
+                window.resize(width + table.columnWidth(0), window.height())
+                qsleep(50)
+                self.assertLess(table.rowHeight(0), narrow_height)
+            finally:
+                window.resize(width, window.height())
+                window.done(1)
+
+        QTimer.singleShot(100, self.catch_failure(check_rows))
+        show_reminders_management_window()

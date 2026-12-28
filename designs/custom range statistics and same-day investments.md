@@ -34,9 +34,13 @@ fourth tab. The user chooses a type first, then adds or removes categories.
 ```
 
 * Build the three pages from `CategoryType` in main-window order. Show one
-  scrollable category list at a time. Wrap long names, including unbroken
-  words, in the row label only. Keep the original name in the selection and
-  reports. Keep bulk buttons reachable without scrolling.
+  scrollable category list at a time. Use the shared plain-text
+  [WrappingLabel](../DesktopQtToolkit/default_label.py) for names. Wrap at
+  word boundaries first, then within words too wide for the available space.
+  Keep the original text intact for selections, lookups and reports. Use the
+  same label for category headers, position rows and previews, dialog titles,
+  account names and pending reminder names. Keep bulk buttons reachable
+  without scrolling.
   Do not reserve space for hidden pages.
 * Keep one selection keyed by category ID, independent of the active tab.
   Switching tabs never changes it. Each row enables only its applicable action;

@@ -18,7 +18,7 @@ from pygments.formatters import TerminalFormatter
 from unittest import TestCase, TextTestResult
 from unittest.mock import Mock
 
-from PySide6.QtCore import QEventLoop, QTimer, QObject, Signal
+from PySide6.QtCore import QEventLoop, QTimer, QObject, Signal, Qt
 from PySide6.QtWidgets import QPushButton, QToolButton, QCheckBox
 import sqlalchemy as sa
 
@@ -36,6 +36,7 @@ from AppObjects.app_exceptions import WidgetIsDisabledError, WidgetIsNotVisibleE
 
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QLabel
     from AppObjects.category import Category as GUICategory
     from unittest.runner import _WritelnDecorator
     from unittest.mock import _patch
@@ -164,6 +165,18 @@ class DefaultTestCase(TestCase):
         
         widget.click()
     
+
+    def assert_wrapped_name(self, label: QLabel, name: str) -> None:
+        """Check that a long name stays literal and fits as width changes."""
+
+        self.assertEqual(label.text(), name)
+        self.assertEqual(label.textFormat(), Qt.TextFormat.PlainText)
+        needed: int = label.heightForWidth(label.width())
+        self.assertGreaterEqual(needed, 2 * label.fontMetrics().height())
+        self.assertGreaterEqual(label.height(), needed)
+        wide: int = 2 * label.fontMetrics().horizontalAdvance(name)
+        self.assertLess(label.heightForWidth(wide), needed)
+
 
     def get_incomes_and_expenses_categories(self) -> Tuple[list[GUICategory], list[GUICategory]]:
         """This method is used to get all income and expense categories from the application.

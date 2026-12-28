@@ -44,7 +44,7 @@ from Statistics.statistics import (
 
 if TYPE_CHECKING:
     from typing import Callable
-    from PySide6.QtWidgets import QLabel, QListWidget
+    from PySide6.QtWidgets import QListWidget
     from backend.investment_query import InvestmentTimelinePoint, InvestmentsPeriodStatistics
     from backend.transaction_query import TransactionQuery
     from DesktopQtToolkit.sub_window import SubWindow
@@ -1044,10 +1044,9 @@ class TestInvestments(DBTestCase, OutOfScopeTestCase):
                         self.assertEqual(picker.selected_categories_list.count(), 1)
                         self.assertEqual(picker.get_selected_categories().investments[0].name, name)
                         self.assertIn(name, picker.selected_categories_list.item(0).text())
-                        label: QLabel = picker.categories[fund.id].category_name
-                        needed: int = label.heightForWidth(label.width())
-                        self.assertGreaterEqual(needed, 2 * label.fontMetrics().height())
-                        self.assertGreaterEqual(label.height(), needed)
+                        self.assert_wrapped_name(
+                            picker.categories[fund.id].category_name, name
+                        )
                     finally:
                         if window is search and not picker.isHidden():
                             search.toggle_categories_selection()

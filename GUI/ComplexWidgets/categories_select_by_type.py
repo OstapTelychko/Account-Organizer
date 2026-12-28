@@ -2,11 +2,9 @@ from functools import partial
 from html import escape
 from typing import NamedTuple
 
-from PySide6.QtCore import QRegularExpression, QRegularExpressionMatchIterator, Qt
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
-    QLabel,
     QPushButton,
     QScrollArea,
     QTabWidget,
@@ -18,6 +16,7 @@ from AppObjects.category import Category
 from DesktopQtToolkit.create_button import create_button
 from DesktopQtToolkit.create_wrapper_widget import create_wrapper_widget
 from DesktopQtToolkit.default_drop_shadow_effect import DefaultDropShadowEffect
+from DesktopQtToolkit.default_label import WrappingLabel
 from DesktopQtToolkit.list_widget import CustomListWidget
 from GUI.gui_constants import ALIGN_H_CENTER, ALIGNMENT, ALIGN_V_CENTER
 from languages import LanguageStructure
@@ -51,27 +50,10 @@ class CategoriesSelectionByType(QWidget):
 
             self.category = category
             self.category_type_translate = category_type_translate
-            self.category_name: QLabel = QLabel()
+            self.category_name: WrappingLabel = WrappingLabel(category.name)
             self.category_name.setProperty("class", "light-text")
-            self.category_name.setTextFormat(Qt.TextFormat.PlainText)
             self.category_name.setAlignment(ALIGNMENT.AlignCenter)
-            self.category_name.setWordWrap(True)
             self.category_name.setMinimumWidth(200)
-
-            # Give QLabel break points inside oversized words without splitting graphemes.
-            metrics: QFontMetrics = self.category_name.fontMetrics()
-            words: list[str] = category.name.split(" ")
-            for index, word in enumerate(words):
-                if metrics.horizontalAdvance(word) <= self.category_name.minimumWidth():
-                    continue
-                matches: QRegularExpressionMatchIterator = (
-                    QRegularExpression(r"\X").globalMatch(word)
-                )
-                graphemes: list[str] = []
-                while matches.hasNext():
-                    graphemes.append(matches.next().captured())
-                words[index] = "\u200b".join(graphemes)
-            self.category_name.setText(" ".join(words))
 
             self.remove_category_button = create_button(remove_category_label, (100, 40))
             self.add_category_button = create_button(add_category_label, (100, 40))

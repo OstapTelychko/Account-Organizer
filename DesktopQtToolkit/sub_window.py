@@ -1,12 +1,15 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, TypeVar, Generic
 from sys import platform
-from PySide6.QtWidgets import QDialog, QWidget, QLabel, QHBoxLayout, QVBoxLayout, QSpacerItem, QSizePolicy
+from PySide6.QtWidgets import (
+    QDialog, QWidget, QHBoxLayout, QVBoxLayout, QSpacerItem, QSizePolicy,
+)
 from PySide6.QtCore import Qt, QPropertyAnimation, QParallelAnimationGroup, QTimer, QRect, QByteArray
 
-from GUI.gui_constants import ALIGNMENT, ALIGN_H_CENTER, ALIGN_V_CENTER, APP_ICON
+from GUI.gui_constants import ALIGNMENT, ALIGN_V_CENTER, APP_ICON
 from DesktopQtToolkit.create_button import create_button
 from DesktopQtToolkit.default_drop_shadow_effect import DefaultDropShadowEffect
+from DesktopQtToolkit.default_label import WrappingLabel
 from AppObjects.app_core import AppCore
 
 if TYPE_CHECKING:
@@ -70,7 +73,8 @@ class SubWindow(QDialog, metaclass=SubWindowSingleton):
         self.close_window.clicked.connect(lambda: self.done(1))
         self.close_window.setGraphicsEffect(DefaultDropShadowEffect(self.close_window))
 
-        self.sub_window_title = QLabel()
+        self.sub_window_title: WrappingLabel = WrappingLabel()
+        self.sub_window_title.setAlignment(ALIGNMENT.AlignCenter)
         self.sub_window_title.setContentsMargins(10, 5, 10, 5)
         self.sub_window_title.setProperty("class", "sub_window_title")
 
@@ -78,7 +82,7 @@ class SubWindow(QDialog, metaclass=SubWindowSingleton):
         self.window_menu_layout = QHBoxLayout()
         self.window_menu_layout.addStretch(1)
         self.window_menu_layout.addSpacerItem(move_sub_title)
-        self.window_menu_layout.addWidget(self.sub_window_title, alignment=ALIGN_H_CENTER | ALIGN_V_CENTER)
+        self.window_menu_layout.addWidget(self.sub_window_title)
         self.window_menu_layout.addStretch(1)
         self.window_menu_layout.addWidget(self.close_window, alignment=ALIGNMENT.AlignRight | ALIGN_V_CENTER)
         self.window_menu_layout.setContentsMargins(0, 0, 0, 20)
@@ -91,6 +95,15 @@ class SubWindow(QDialog, metaclass=SubWindowSingleton):
     def exec(self) -> int:
         """This method is used to show the sub window and center it on the main window."""
         def show_window() -> None:
+            """Fit the title before centering and animating the dialog."""
+
+            self.adjustSize()
+            title: WrappingLabel = self.sub_window_title
+            # Qt can cap the width without adding height for wrapped lines.
+            title_height: int = title.heightForWidth(title.width())
+            if title_height > title.minimumSizeHint().height():
+                self.resize(self.width(), self.heightForWidth(self.width()))
+
             main_window_center = self.main_window.geometry().center()
             sub_window_geometry = self.geometry()
 

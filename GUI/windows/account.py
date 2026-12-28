@@ -13,6 +13,7 @@ from DesktopQtToolkit.sub_window import SubWindow
 from DesktopQtToolkit.create_button import create_button
 from DesktopQtToolkit.horizontal_scroll_area import HorizontalScrollArea
 from DesktopQtToolkit.default_drop_shadow_effect import DefaultDropShadowEffect
+from DesktopQtToolkit.default_label import WrappingLabel
 
 
 if TYPE_CHECKING:
@@ -118,7 +119,7 @@ class SwitchAccountWindow(SubWindow):
         """
 
         def __init__(self) -> None:
-            self.account_name_label = QLabel()
+            self.account_name_label: WrappingLabel = WrappingLabel()
             self.account_name_label.setFont(BASIC_FONT)
             self.account_name_label.setAlignment(ALIGN_H_CENTER)
             self.account_name_label.setProperty("class", "light-text")
@@ -164,8 +165,10 @@ class SwitchAccountWindow(SubWindow):
         self.accounts_scroll_area.setWidgetResizable(True)
         self.accounts_scroll_area.setStyleSheet("QScrollArea{border:none;background-color:transparent;}")
         self.accounts_scroll_area.setWidget(self.accounts_wrapper)
-        self.accounts_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.accounts_scroll_area.setMinimumSize(800, 220)
+        self.accounts_scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.accounts_scroll_area.setMinimumSize(800, 250)
 
         self.main_layout = QVBoxLayout()
         self.main_layout.setSpacing(20)

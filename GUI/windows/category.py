@@ -8,7 +8,7 @@ from DesktopQtToolkit.sub_window import SubWindow
 from DesktopQtToolkit.create_button import create_button
 from DesktopQtToolkit.default_drop_shadow_effect import DefaultDropShadowEffect
 from DesktopQtToolkit.strict_double_validator import StrictDoubleValidator
-from DesktopQtToolkit.default_label import DefaultLabel
+from DesktopQtToolkit.default_label import DefaultLabel, WrappingLabel
 from DesktopQtToolkit.create_wrapper_widget import create_wrapper_widget
 
 from GUI.gui_constants import ALIGNMENT, ALIGN_H_CENTER
@@ -76,8 +76,9 @@ class ChangeCategoryPositionWindow(SubWindow):
         self.preview_category_position = QLabel()
         self.preview_category_position.setProperty("class", "category_list_item")
         
-        self.preview_category_name = QLabel()
+        self.preview_category_name: WrappingLabel = WrappingLabel()
         self.preview_category_name.setProperty("class", "light-text")
+        self.preview_category_name.setAlignment(ALIGNMENT.AlignCenter)
 
         self.preview_category_container = QWidget()
         self.preview_category_container.setProperty("class", "category_list_item")
@@ -87,7 +88,9 @@ class ChangeCategoryPositionWindow(SubWindow):
 
         self.preview_category_layout = QHBoxLayout()
         self.preview_category_layout.addWidget(self.preview_category_position, alignment=ALIGNMENT.AlignRight)
-        self.preview_category_layout.addWidget(self.preview_category_name, alignment=ALIGNMENT.AlignLeft)
+        self.preview_category_layout.addWidget(
+            self.preview_category_name, stretch=1
+        )
         self.preview_category_container.setLayout(self.preview_category_layout)
 
         self.new_position = QLineEdit()
@@ -111,7 +114,7 @@ class ChangeCategoryPositionWindow(SubWindow):
         self.categories_list_scroll.setWidgetResizable(True)
         self.categories_list_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.categories_list_scroll.setMinimumHeight(350)
-        self.categories_list_scroll.setMinimumWidth(400)
+        self.categories_list_scroll.setFixedWidth(400)
         self.categories_list_scroll.setStyleSheet("""QScrollArea{border:none;}""")
         self.categories_list_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self.categories_list_scroll.setProperty("class", "wrapper")
@@ -122,7 +125,7 @@ class ChangeCategoryPositionWindow(SubWindow):
         self.main_layout = QVBoxLayout()
         self.main_layout.addLayout(self.window_menu_layout)
         self.main_layout.addStretch(1)
-        self.main_layout.addWidget(self.preview_category_container, alignment=ALIGN_H_CENTER)
+        self.main_layout.addWidget(self.preview_category_container)
         self.main_layout.addLayout(self.new_position_layout)
         self.main_layout.addWidget(self.categories_list_scroll, alignment=ALIGN_H_CENTER)
         self.main_layout.addStretch(1)

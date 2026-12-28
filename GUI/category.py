@@ -18,6 +18,7 @@ from GeneralTools.Utils import generate_month_range
 from DesktopQtToolkit.table_widget import CustomTableWidget, CustomTableWidgetItem
 from DesktopQtToolkit.create_button import create_button
 from DesktopQtToolkit.default_drop_shadow_effect import DefaultDropShadowEffect
+from DesktopQtToolkit.default_label import WrappingLabel
 
 from GUI.gui_constants import ALIGNMENT, ALIGN_H_CENTER, ALIGN_V_CENTER, ICON_SIZE, BASIC_FONT
 
@@ -195,8 +196,9 @@ def load_category(category:CategoryModel, db:DBController, year:int, month:int) 
     category_total_value = QLabel("")
     category_total_value.setFont(BASIC_FONT)
 
-    category_name = QLabel(category.name)
+    category_name: WrappingLabel = WrappingLabel(category.name)
     category_name.setFont(BASIC_FONT)
+    category_name.setAlignment(ALIGNMENT.AlignCenter)
 
     category_settings = QToolButton()
     category_settings.setIcon(QIcon(os.path.join(GENERAL_ICONS_DIRECTORY, "Settings icon.png")))
@@ -204,7 +206,7 @@ def load_category(category:CategoryModel, db:DBController, year:int, month:int) 
 
     Category_general_info = QHBoxLayout()
     Category_general_info.addWidget(category_total_value, alignment=ALIGNMENT.AlignLeft)
-    Category_general_info.addWidget(category_name, alignment=ALIGN_H_CENTER)
+    Category_general_info.addWidget(category_name, stretch=1)
     Category_general_info.addWidget(category_settings,alignment=ALIGNMENT.AlignRight)
 
     category_data = CustomTableWidget()
@@ -318,18 +320,15 @@ def add_category_to_position_list(category:Category) -> None:
     category_position.setProperty("class", "category_list_item")
     category_position.setText(str(category.position))
 
-    category_name_label = QLabel()
+    category_name_label: WrappingLabel = WrappingLabel(category.name)
     category_name_label.setProperty("class", "light-text")
-    category_name_label.setText(category.name)
+    category_name_label.setAlignment(ALIGNMENT.AlignRight | ALIGN_V_CENTER)
 
     category_layout = QHBoxLayout()
     category_layout.addWidget(category_position, alignment=ALIGN_H_CENTER)
-    category_layout.addStretch(1)
-    category_layout.addWidget(category_name_label, alignment=ALIGNMENT.AlignLeft)
+    category_layout.addWidget(category_name_label, stretch=1)
 
     category_container = QWidget()
-    category_container.setMaximumWidth(380)
-    category_container.setMinimumWidth(380)
     category_container.setContentsMargins(20, 0, 20, 0)
     category_container.setProperty("class", "category_list_item")
     category_container.setLayout(category_layout)
